@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
     private fun installAnc(uri: Uri): String {
         val temp = File(cacheDir, "incoming.anc")
-        contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use(input::copyTo) }
+        contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
             ?: throw IllegalArgumentException("Could not read the selected package.")
         if (temp.length() > 50L * 1024 * 1024) throw IllegalArgumentException("Package exceeds the 50 MB limit.")
 
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                 val out = File(target, path)
                 require(out.canonicalPath.startsWith(target.canonicalPath + File.separator)) { "Unsafe output path." }
                 out.parentFile?.mkdirs()
-                zip.getInputStream(entry).use { input -> out.outputStream().use(input::copyTo) }
+                zip.getInputStream(entry).use { input -> out.outputStream().use { output -> input.copyTo(output) } }
             }
 
             val registry = File(filesDir, "installed-apps.json")
