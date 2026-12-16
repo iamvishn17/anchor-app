@@ -238,7 +238,7 @@ private fun AnchorApp(taskDb: TaskDatabase, install: (Uri) -> String) {
                 PhoneHeader(onSettings = { showSettings = true })
             }
             when {
-                selectedApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, onChanged = { taskVersion++ }, onBack = { selectedApp = null })
+                selectedApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++ }, onBack = { selectedApp = null })
                 section == Section.DASHBOARD -> DashboardScreen(apps.size, tablet)
                 section == Section.APPS -> AppsScreen(
                     apps, tablet,
@@ -551,7 +551,7 @@ private fun ServicesScreen(apps: List<InstalledApp>, tablet: Boolean) {
 }
 
 @Composable
-private fun TasksScreen(db: TaskDatabase, revision: Int, onChanged: () -> Unit, onBack: () -> Unit) {
+private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChanged: () -> Unit, onBack: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var due by remember { mutableStateOf("") }
     var priority by remember { mutableIntStateOf(1) }
