@@ -235,7 +235,7 @@ private fun AnchorApp(taskDb: TaskDatabase, install: (Uri) -> String) {
             if (tablet) {
                 TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true })
             } else {
-                PhoneHeader(onSettings = { showSettings = true })
+                PhoneHeader()
             }
             when {
                 selectedApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++ }, onBack = { selectedApp = null })
@@ -248,10 +248,14 @@ private fun AnchorApp(taskDb: TaskDatabase, install: (Uri) -> String) {
                 )
                 else -> ServicesScreen(apps, tablet)
             }
-            if (!tablet) {
-                Spacer(Modifier.weight(1f))
-                PhoneNav(section) { section = it; selectedApp = null }
-            }
+        }
+        if (!tablet) {
+            PhoneFloatingControls(
+                section = section,
+                onSelect = { section = it; selectedApp = null },
+                onSettings = { showSettings = true },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
+            )
         }
     }
 
@@ -295,22 +299,64 @@ private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettin
 }
 
 @Composable
-private fun PhoneHeader(onSettings: () -> Unit) {
+private fun PhoneHeader() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("ANCHOR", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
     }
 }
 
 @Composable
-private fun PhoneNav(section: Section, onSelect: (Section) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        Section.values().forEach { item ->
-            Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable { onSelect(item) }.padding(horizontal = 18.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(when(item) { Section.APPS -> Icons.Rounded.GridView; Section.DASHBOARD -> Icons.Rounded.Dashboard; Section.SERVICES -> Icons.Rounded.Extension }, item.label,
-                    tint = if (section == item) Ink else Muted)
-                Text(item.label, fontSize = 10.sp, color = if (section == item) Ink else Muted)
+private fun PhoneFloatingControls(
+    section: Section,
+    onSelect: (Section) -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = Color.White,
+            shadowElevation = 12.dp,
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            Row(
+                modifier = Modifier.padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Section.values().forEach { item ->
+                    val selected = section == item
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(if (selected) Ink else Color.Transparent)
+                            .clickable { onSelect(item) }
+                            .padding(horizontal = 13.dp, vertical = 13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            item.label,
+                            color = if (selected) Color.White else Muted,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        Surface(
+            shape = CircleShape,
+            color = Color.White,
+            shadowElevation = 12.dp,
+            modifier = Modifier.size(54.dp).clickable(onClick = onSettings)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Ink, modifier = Modifier.size(23.dp))
             }
         }
     }
@@ -319,7 +365,7 @@ private fun PhoneNav(section: Section, onSelect: (Section) -> Unit) {
 @Composable
 private fun PageFrame(tablet: Boolean, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (tablet) 30.dp else 18.dp)
-        .padding(top = if (tablet) 28.dp else 12.dp, bottom = 28.dp), content = content)
+        .padding(top = if (tablet) 28.dp else 12.dp, bottom = if (tablet) 28.dp else 112.dp), content = content)
 }
 
 @Composable
