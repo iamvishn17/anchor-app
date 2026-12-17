@@ -648,7 +648,9 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
     var priority by remember { mutableIntStateOf(1) }
     var filter by remember { mutableStateOf("Open") }
     var validation by remember { mutableStateOf<String?>(null) }
-    val tasks = remember(revision) { db.all() }
+    var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(revision) { tasks = db.all() }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     val open = tasks.filter { it.status != "done" }
     val overdue = open.count { !it.due.isNullOrBlank() && it.due < today }
@@ -686,7 +688,13 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
                         clean.isEmpty() -> validation = "Give the task a title."
                         clean.length > 200 -> validation = "Keep the title under 200 characters."
                         due.isNotBlank() && !due.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) -> validation = "Use YYYY-MM-DD for the due date."
-                        else -> { db.add(clean, due, priority); title = ""; due = ""; validation = null; onChanged() }
+                        else -> {
+                            scope.launch {
+                                db.add(clean, due, priority)
+                                title = ""; due = ""; validation = null
+                                onChanged()
+                            }
+                        }
                     }
                 }, modifier = Modifier.align(Alignment.End), shape = RoundedCornerShape(12.dp)) { Text("Add task") }
             }
@@ -723,10 +731,10 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
                                 if (!task.due.isNullOrBlank()) { append(" · "); append(if (task.due < today && task.status != "done") "Overdue " else "Due "); append(task.due) }
                             }, color = if (!task.due.isNullOrBlank() && task.due < today && task.status != "done") Red else Muted, fontSize = 11.sp)
                         }
-                        TextButton(onClick = { db.advance(task.id, task.status); onChanged() }) {
+                        TextButton(onClick = { scope.launch { db.advance(task.id, task.status); onChanged() } }) {
                             Text(when(task.status) { "todo" -> "Start"; "doing" -> "Finish"; else -> "Reopen" }, fontSize = 12.sp)
                         }
-                        IconButton(onClick = { db.delete(task.id); onChanged() }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Muted) }
+                        IconButton(onClick = { scope.launch { db.delete(task.id); onChanged() } }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Muted) }
                     }
                 }
             }
