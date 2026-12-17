@@ -247,6 +247,7 @@ private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboa
 @Composable
 private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String) {
     val context = LocalContext.current
+    val appScope = rememberCoroutineScope()
     var section by remember { mutableStateOf(Section.DASHBOARD) }
     var apps by remember { mutableStateOf(loadApps(context)) }
     var selectedApp by remember { mutableStateOf<String?>(null) }
@@ -261,6 +262,12 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             try {
                 notice = install(uri)
                 apps = loadApps(context)
+                apps.lastOrNull()?.let { installed ->
+                    appScope.launch {
+                        taskDb.registerInstalledApp(installed)
+                        AnchorSyncScheduler.runNow(context)
+                    }
+                }
                 section = Section.APPS
             } catch (e: Exception) {
                 error = e.message ?: "Installation failed."
@@ -291,7 +298,12 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                         apps, tablet,
                         onInstall = { picker.launch(arrayOf("*/*")) },
                         onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
-                        onRemove = { app -> removeApp(context, app.id); apps = loadApps(context); notice = "${app.name} removed." }
+                        onRemove = { app ->
+                            removeApp(context, app.id)
+                            apps = loadApps(context)
+                            appScope.launch { taskDb.unregisterApp(app.id); AnchorSyncScheduler.runNow(context) }
+                            notice = "${app.name} removed on this account's devices."
+                        }
                     )
                     else -> ServicesScreen(apps, tablet)
                 }
