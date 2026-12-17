@@ -51,6 +51,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipFile
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.sync.AnchorSyncScheduler
@@ -655,7 +658,7 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
     val open = tasks.filter { it.status != "done" }
     val overdue = open.count { !it.due.isNullOrBlank() && it.due < today }
     val done = tasks.count { it.status == "done" }
-    PageFrame(true) {
+    PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
             Column {
