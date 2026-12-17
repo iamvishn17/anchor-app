@@ -42,6 +42,7 @@ class AnchorAuth(context: Context) {
         return created
     }
     fun username(): String? = secure.getString("username", null)
+    fun accountId(): String? = secure.getString("account_id", null)
     fun hasRefreshToken(): Boolean = secure.getString("refresh_token", null) != null
     fun isSignedIn(): Boolean = hasRefreshToken()
 
