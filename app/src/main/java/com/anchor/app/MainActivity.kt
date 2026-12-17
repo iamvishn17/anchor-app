@@ -199,32 +199,34 @@ private fun removeApp(context: android.content.Context, id: String) {
     }
 }
 
-class TaskDatabase(context: android.content.Context) : SQLiteOpenHelper(context, "anchor_tasks.db", null, 1) {
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, due TEXT, priority INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'todo', created INTEGER NOT NULL)")
+class TaskDatabase(context: android.content.Context) {
+    private val dao = com.anchor.app.data.local.AnchorDatabase.get(context).dao()
+    suspend fun all(): List<TaskItem> = dao.allTasks().map { row ->
+        val payload = JSONObject(row.payloadJson)
+        TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
+            payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""))
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
-    fun all(): List<TaskItem> {
-        val result = mutableListOf<TaskItem>()
-        readableDatabase.rawQuery("SELECT id,title,due,priority,status FROM tasks ORDER BY CASE status WHEN 'done' THEN 1 ELSE 0 END, priority DESC, due IS NULL, due ASC, id DESC", null).use { c ->
-            while (c.moveToNext()) result += TaskItem(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3), c.getString(4))
-        }
-        return result
+    suspend fun add(title: String, due: String, priority: Int) {
+        val id = java.util.UUID.randomUUID().toString().lowercase()
+        val now = System.currentTimeMillis()
+        val payload = JSONObject().put("title", title).put("notes", "").put("priority", priority)
+            .put("status", "todo").put("due", due.ifBlank { JSONObject.NULL }).put("finished_at", JSONObject.NULL)
+        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("tasks", "task", id, payload.toString(), now), "upsert")
     }
-    fun add(title: String, due: String, priority: Int) {
-        val v = ContentValues().apply {
-            put("title", title); if (due.isNotBlank()) put("due", due) else putNull("due")
-            put("priority", priority); put("status", "todo"); put("created", System.currentTimeMillis())
-        }
-        writableDatabase.insert("tasks", null, v)
-    }
-    fun advance(id: Long, status: String) {
+    suspend fun advance(id: String, status: String) {
+        val current = dao.record("tasks", "task", id) ?: return
+        val payload = JSONObject(current.payloadJson)
         val next = when(status) { "todo" -> "doing"; "doing" -> "done"; else -> "todo" }
-        writableDatabase.update("tasks", ContentValues().apply { put("status", next) }, "id=?", arrayOf(id.toString()))
+        payload.put("status", next)
+        payload.put("finished_at", if (next == "done") java.time.Instant.now().toString() else JSONObject.NULL)
+        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis()), "upsert")
     }
-    fun delete(id: Long) { writableDatabase.delete("tasks", "id=?", arrayOf(id.toString())) }
+    suspend fun delete(id: String) {
+        val current = dao.record("tasks", "task", id) ?: return
+        dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
+    }
 }
-data class TaskItem(val id: Long, val title: String, val due: String?, val priority: Int, val status: String)
+data class TaskItem(val id: String, val title: String, val due: String?, val priority: Int, val status: String, val notes: String)
 
 private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
 
