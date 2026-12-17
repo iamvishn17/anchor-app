@@ -6,9 +6,16 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +51,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipFile
+import com.anchor.app.auth.AnchorAuth
+import com.anchor.app.auth.AnchorAuthGate
+import com.anchor.app.data.sync.AnchorSyncScheduler
 
 private val Ink = Color(0xFF17191C)
 private val Muted = Color(0xFF777D86)
@@ -58,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         taskDb = TaskDatabase(this)
         setContent {
             MaterialTheme(
@@ -66,10 +77,21 @@ class MainActivity : ComponentActivity() {
                     surface = Color.White, onSurface = Ink, onBackground = Ink
                 )
             ) {
-                AnchorApp(
-                    taskDb = taskDb,
-                    install = { uri -> installAnc(uri) }
-                )
+                val auth = remember { AnchorAuth(this@MainActivity) }
+                var signedIn by remember { mutableStateOf(auth.isSignedIn()) }
+                LaunchedEffect(signedIn) {
+                    if (signedIn) {
+                        AnchorSyncScheduler.schedule(this@MainActivity)
+                        AnchorSyncScheduler.runNow(this@MainActivity)
+                    }
+                }
+                Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    if (signedIn) {
+                        AnchorApp(taskDb = taskDb, auth = auth, onSignOut = { signedIn = false }, install = { uri -> installAnc(uri) })
+                    } else {
+                        AnchorAuthGate(auth) { signedIn = true }
+                    }
+                }
             }
         }
     }
@@ -207,7 +229,7 @@ data class TaskItem(val id: Long, val title: String, val due: String?, val prior
 private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
 
 @Composable
-private fun AnchorApp(taskDb: TaskDatabase, install: (Uri) -> String) {
+private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String) {
     val context = LocalContext.current
     var section by remember { mutableStateOf(Section.DASHBOARD) }
     var apps by remember { mutableStateOf(loadApps(context)) }
@@ -216,6 +238,7 @@ private fun AnchorApp(taskDb: TaskDatabase, install: (Uri) -> String) {
     var error by remember { mutableStateOf<String?>(null) }
     var taskVersion by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var serverDraft by remember { mutableStateOf(auth.serverUrl()) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -270,9 +293,29 @@ private fun AnchorApp(taskDb: TaskDatabase, install: (Uri) -> String) {
             text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
     }
     if (showSettings) {
-        AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("ANCHOR settings") },
-            text = { Text("Local mode is active. Account creation and sign-in are intentionally not included in this build. Installed applications and task data are stored privately on this device.") },
-            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Close") } })
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("ANCHOR settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Signed in as ${auth.username() ?: "ANCHOR user"}", color = Muted, fontSize = 13.sp)
+                    OutlinedTextField(serverDraft, { serverDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Server address") })
+                    Text("Your account data syncs through this server. Use HTTPS except for local testing.", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try { auth.saveServerUrl(serverDraft); showSettings = false; AnchorSyncScheduler.runNow(context) }
+                    catch (e: Exception) { error = e.message }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showSettings = false }) { Text("Close") }
+                    TextButton(onClick = { auth.clearSession(); showSettings = false; onSignOut() }) { Text("Sign out", color = Red) }
+                }
+            }
+        )
     }
 }
 
