@@ -1,0 +1,130 @@
+package com.anchor.app.data.local
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "records", primaryKeys = ["app_id", "record_type", "id"], indices = [Index(value = ["server_seq"])])
+data class RecordEntity(
+    @ColumnInfo(name="app_id") val appId: String,
+    @ColumnInfo(name="record_type") val recordType: String,
+    val id: String,
+    @ColumnInfo(name="payload_json") val payloadJson: String,
+    @ColumnInfo(name="updated_at") val updatedAt: Long,
+    val version: Long = 0,
+    @ColumnInfo(name="server_seq") val serverSeq: Long = 0,
+    val deleted: Boolean = false,
+    @ColumnInfo(name="sync_state") val syncState: String = "pending",
+    @ColumnInfo(name="last_error") val lastError: String? = null
+)
+
+@Entity(tableName = "outbox", indices = [Index(value = ["status", "next_attempt_at"])])
+data class OutboxEntity(
+    @PrimaryKey @ColumnInfo(name="op_id") val opId: String,
+    @ColumnInfo(name="app_id") val appId: String,
+    @ColumnInfo(name="record_type") val recordType: String,
+    @ColumnInfo(name="record_id") val recordId: String,
+    val action: String,
+    @ColumnInfo(name="payload_json") val payloadJson: String?,
+    @ColumnInfo(name="updated_at") val updatedAt: Long,
+    val status: String = "queued",
+    val attempts: Int = 0,
+    @ColumnInfo(name="next_attempt_at") val nextAttemptAt: Long = 0,
+    @ColumnInfo(name="last_error") val lastError: String? = null,
+    @ColumnInfo(name="created_at") val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "sync_state")
+data class SyncStateEntity(
+    @PrimaryKey @ColumnInfo(name="account_id") val accountId: String,
+    @ColumnInfo(name="device_id") val deviceId: String,
+    @ColumnInfo(name="last_seq") val lastSeq: Long = 0,
+    @ColumnInfo(name="snapshot_done") val snapshotDone: Boolean = false,
+    @ColumnInfo(name="snapshot_seq") val snapshotSeq: Long = 0,
+    @ColumnInfo(name="last_success_at") val lastSuccessAt: Long? = null,
+    @ColumnInfo(name="last_error") val lastError: String? = null,
+    @ColumnInfo(name="schema_version") val schemaVersion: Int = 1
+)
+
+@Dao
+interface AnchorDao {
+    @Query("SELECT * FROM records WHERE deleted = 0 ORDER BY updated_at DESC")
+    fun observeRecords(): Flow<List<RecordEntity>>
+
+    @Query("SELECT * FROM records WHERE app_id=:appId AND record_type=:type AND id=:id LIMIT 1")
+    suspend fun record(appId: String, type: String, id: String): RecordEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putRecord(record: RecordEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putOutbox(op: OutboxEntity)
+
+    @Query("SELECT * FROM outbox WHERE status='queued' AND next_attempt_at <= :now ORDER BY created_at LIMIT 100")
+    suspend fun queued(now: Long): List<OutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE status IN ('queued','sending')")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE status='failed'")
+    fun observeFailedCount(): Flow<Int>
+
+    @Query("UPDATE outbox SET status=:status, attempts=:attempts, next_attempt_at=:next, last_error=:error WHERE op_id=:opId")
+    suspend fun updateOutbox(opId: String, status: String, attempts: Int, next: Long, error: String?)
+
+    @Query("DELETE FROM outbox WHERE op_id=:opId")
+    suspend fun deleteOutbox(opId: String)
+
+    @Query("SELECT * FROM sync_state WHERE account_id=:accountId LIMIT 1")
+    suspend fun syncState(accountId: String): SyncStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSyncState(state: SyncStateEntity)
+
+    @Query("UPDATE records SET sync_state='synced', version=:version, server_seq=:seq, last_error=NULL WHERE app_id=:app AND record_type=:type AND id=:id")
+    suspend fun markSynced(app: String, type: String, id: String, version: Long, seq: Long)
+
+    @Query("UPDATE records SET sync_state='failed', last_error=:error WHERE app_id=:app AND record_type=:type AND id=:id")
+    suspend fun markFailed(app: String, type: String, id: String, error: String)
+
+    @Query("SELECT COUNT(*) FROM records WHERE app_id=:app AND record_type=:type AND deleted=0")
+    suspend fun countRecords(app: String, type: String): Int
+
+    @Query("DELETE FROM records")
+    suspend fun clearRecords()
+
+    @Query("DELETE FROM outbox")
+    suspend fun clearOutbox()
+
+    @Query("DELETE FROM sync_state")
+    suspend fun clearSyncState()
+
+    @Transaction
+    suspend fun saveLocalChange(record: RecordEntity, action: String) {
+        putRecord(record.copy(syncState = "pending", lastError = null))
+        val existing = queuedFor(record.appId, record.recordType, record.id)
+        val now = System.currentTimeMillis()
+        if (existing != null) {
+            updateOutbox(existing.opId, "queued", existing.attempts, 0, null)
+            putOutbox(existing.copy(action=action, payloadJson=if(action=="delete") null else record.payloadJson, updatedAt=record.updatedAt, status="queued", nextAttemptAt=0, lastError=null))
+        } else {
+            putOutbox(OutboxEntity(java.util.UUID.randomUUID().toString(), record.appId, record.recordType, record.id, action, if(action=="delete") null else record.payloadJson, record.updatedAt, createdAt=now))
+        }
+    }
+
+    @Query("SELECT * FROM outbox WHERE app_id=:app AND record_type=:type AND record_id=:id AND status='queued' LIMIT 1")
+    suspend fun queuedFor(app: String, type: String, id: String): OutboxEntity?
+}
+
+@Database(entities = [RecordEntity::class, OutboxEntity::class, SyncStateEntity::class], version = 1, exportSchema = true)
+abstract class AnchorDatabase : RoomDatabase() {
+    abstract fun dao(): AnchorDao
+    companion object {
+        @Volatile private var INSTANCE: AnchorDatabase? = null
+        fun get(context: android.content.Context): AnchorDatabase =
+            INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(context.applicationContext, AnchorDatabase::class.java, "anchor-sync.sqlite")
+                    .fallbackToDestructiveMigration()
+                    .build().also { INSTANCE = it }
+            }
+    }
+}
