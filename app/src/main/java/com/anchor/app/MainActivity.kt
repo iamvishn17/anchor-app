@@ -329,11 +329,18 @@ private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettin
     Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("ANCHOR", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
         Spacer(Modifier.weight(1f))
-        Row(Modifier.clip(RoundedCornerShape(40.dp)).background(Color.White).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Section.values().forEach { item ->
-                Box(Modifier.clip(RoundedCornerShape(30.dp)).background(if (section == item) Ink else Color.Transparent)
-                    .clickable { onSelect(item) }.padding(horizontal = 22.dp, vertical = 12.dp)) {
-                    Text(item.label, color = if (section == item) Color.White else Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Surface(shape = RoundedCornerShape(40.dp), color = Color.White, shadowElevation = 5.dp) {
+            BoxWithConstraints(Modifier.widthIn(min = 285.dp).padding(5.dp)) {
+                val tabWidth = maxWidth / 3
+                val index = Section.values().indexOf(section).coerceAtLeast(0)
+                val capsuleX by animateDpAsState(tabWidth * index, tween(280), label = "tablet-nav-capsule")
+                Box(Modifier.offset(x = capsuleX).width(tabWidth).height(42.dp).clip(RoundedCornerShape(30.dp)).background(Ink))
+                Row(Modifier.fillMaxWidth()) {
+                    Section.values().forEach { item ->
+                        Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(30.dp)).clickable { onSelect(item) }, contentAlignment = Alignment.Center) {
+                            Text(item.label, color = if (section == item) Color.White else Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
             }
         }
@@ -365,44 +372,23 @@ private fun PhoneFloatingControls(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = Color.White,
-            shadowElevation = 12.dp,
-            modifier = Modifier.weight(1f, fill = false)
-        ) {
-            Row(
-                modifier = Modifier.padding(5.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Section.values().forEach { item ->
-                    val selected = section == item
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(if (selected) Ink else Color.Transparent)
-                            .clickable { onSelect(item) }
-                            .padding(horizontal = 13.dp, vertical = 13.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            item.label,
-                            color = if (selected) Color.White else Muted,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1
-                        )
+        Surface(shape = RoundedCornerShape(32.dp), color = Color.White, shadowElevation = 12.dp, modifier = Modifier.weight(1f)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
+                val tabWidth = maxWidth / 3
+                val index = Section.values().indexOf(section).coerceAtLeast(0)
+                val capsuleX by animateDpAsState(tabWidth * index, tween(280), label = "phone-nav-capsule")
+                Box(Modifier.offset(x = capsuleX).width(tabWidth).height(46.dp).clip(RoundedCornerShape(26.dp)).background(Ink))
+                Row(Modifier.fillMaxWidth()) {
+                    Section.values().forEach { item ->
+                        Box(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(26.dp)).clickable { onSelect(item) }, contentAlignment = Alignment.Center) {
+                            Text(item.label, color = if (section == item) Color.White else Muted, fontSize = 12.sp,
+                                fontWeight = if (section == item) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                        }
                     }
                 }
             }
         }
-        Surface(
-            shape = CircleShape,
-            color = Color.White,
-            shadowElevation = 12.dp,
-            modifier = Modifier.size(54.dp).clickable(onClick = onSettings)
-        ) {
+        Surface(shape = CircleShape, color = Color.White, shadowElevation = 12.dp, modifier = Modifier.size(54.dp).clickable(onClick = onSettings)) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Ink, modifier = Modifier.size(23.dp))
             }
