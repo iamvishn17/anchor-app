@@ -56,6 +56,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.auth.AnchorAuthGate
+import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.sync.AnchorSyncScheduler
 
 private val Ink = Color(0xFF17191C)
@@ -253,6 +254,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     val failedCount by syncDao.observeFailedCount().collectAsState(initial = 0)
     var pendingChanges by remember { mutableIntStateOf(0) }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
     var section by remember { mutableStateOf(Section.DASHBOARD) }
     var apps by remember { mutableStateOf(loadApps(context)) }
@@ -260,7 +262,6 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var notice by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var taskVersion by remember { mutableIntStateOf(0) }
-    var showSettings by remember { mutableStateOf(false) }
     var serverDraft by remember { mutableStateOf(auth.serverUrl()) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
