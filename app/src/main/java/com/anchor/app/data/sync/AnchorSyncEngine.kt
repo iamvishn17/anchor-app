@@ -17,7 +17,11 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
     suspend fun sync() = mutex.withLock {
         val accountId = auth.accountId() ?: return@withLock
         var state = dao.syncState(accountId) ?: SyncStateEntity(accountId, auth.deviceId())
-        if (!state.snapshotDone) state = snapshot(state)
+        dao.resetSending()
+        if (!state.snapshotDone) {
+            dao.clearSyncedRecords()
+            state = snapshot(state)
+        }
         push()
         pull(state)
     }
