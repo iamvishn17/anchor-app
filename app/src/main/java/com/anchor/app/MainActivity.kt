@@ -265,16 +265,25 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             } else {
                 PhoneHeader()
             }
-            when {
-                selectedApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++ }, onBack = { selectedApp = null })
-                section == Section.DASHBOARD -> DashboardScreen(apps.size, tablet)
-                section == Section.APPS -> AppsScreen(
-                    apps, tablet,
-                    onInstall = { picker.launch(arrayOf("*/*")) },
-                    onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
-                    onRemove = { app -> removeApp(context, app.id); apps = loadApps(context); notice = "${app.name} removed." }
-                )
-                else -> ServicesScreen(apps, tablet)
+            AnimatedContent(
+                targetState = section to selectedApp,
+                transitionSpec = {
+                    (slideInHorizontally { width -> width / 3 } + fadeIn())
+                        .togetherWith(slideOutHorizontally { width -> -width / 3 } + fadeOut())
+                },
+                label = "anchor-page-transition"
+            ) { (activeSection, activeApp) ->
+                when {
+                    activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++ }, onBack = { selectedApp = null })
+                    activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet)
+                    activeSection == Section.APPS -> AppsScreen(
+                        apps, tablet,
+                        onInstall = { picker.launch(arrayOf("*/*")) },
+                        onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
+                        onRemove = { app -> removeApp(context, app.id); apps = loadApps(context); notice = "${app.name} removed." }
+                    )
+                    else -> ServicesScreen(apps, tablet)
+                }
             }
         }
         if (!tablet) {
