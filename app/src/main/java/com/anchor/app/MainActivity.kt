@@ -249,6 +249,8 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     val context = LocalContext.current
     val appScope = rememberCoroutineScope()
     val syncDao = remember { AnchorDatabase.get(context).dao() }
+    val pendingCount by syncDao.observePendingCount().collectAsState(initial = 0)
+    val failedCount by syncDao.observeFailedCount().collectAsState(initial = 0)
     var pendingChanges by remember { mutableIntStateOf(0) }
     var confirmSignOut by remember { mutableStateOf(false) }
     LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
@@ -297,7 +299,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++ }, onBack = { selectedApp = null })
-                    activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet)
+                    activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet, pendingCount, failedCount)
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet,
                         onInstall = { picker.launch(arrayOf("*/*")) },
@@ -463,12 +465,21 @@ private fun PageFrame(tablet: Boolean, content: @Composable ColumnScope.() -> Un
 }
 
 @Composable
-private fun DashboardScreen(appCount: Int, tablet: Boolean) {
+private fun DashboardScreen(appCount: Int, tablet: Boolean, pendingCount: Int, failedCount: Int) {
     PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Overview", fontSize = if (tablet) 28.sp else 25.sp, fontWeight = FontWeight.Bold)
                 Text("Your productivity summary and activity.", color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(7.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (failedCount > 0) Red else if (pendingCount > 0) Accent else Green))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when { failedCount > 0 -> "$failedCount changes need attention"; pendingCount > 0 -> "$pendingCount changes waiting to sync"; else -> "All changes saved" },
+                        color = Muted, fontSize = 11.sp
+                    )
+                }
             }
             if (tablet) {
                 Surface(shape = RoundedCornerShape(14.dp), color = Color.White) {
