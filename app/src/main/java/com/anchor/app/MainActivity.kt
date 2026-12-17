@@ -248,6 +248,10 @@ private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboa
 private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String) {
     val context = LocalContext.current
     val appScope = rememberCoroutineScope()
+    val syncDao = remember { AnchorDatabase.get(context).dao() }
+    var pendingChanges by remember { mutableIntStateOf(0) }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
     var section by remember { mutableStateOf(Section.DASHBOARD) }
     var apps by remember { mutableStateOf(loadApps(context)) }
     var selectedApp by remember { mutableStateOf<String?>(null) }
@@ -349,9 +353,33 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             dismissButton = {
                 Row {
                     TextButton(onClick = { showSettings = false }) { Text("Close") }
-                    TextButton(onClick = { auth.clearSession(); showSettings = false; onSignOut() }) { Text("Sign out", color = Red) }
+                    TextButton(onClick = { confirmSignOut = true }) { Text("Sign out", color = Red) }
                 }
             }
+        )
+    }
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out of ANCHOR?") },
+            text = {
+                Text(if (pendingChanges > 0)
+                    "$pendingChanges changes have not been uploaded. Signing out will delete this device's local account data and pending changes."
+                else "This removes the account's local data from this device. Your server data remains available when you sign in again.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    appScope.launch {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { auth.revokeAndClear() }
+                        syncDao.clearRecords()
+                        syncDao.clearOutbox()
+                        syncDao.clearSyncState()
+                        onSignOut()
+                    }
+                }) { Text("Sign out", color = Red) }
+            },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } }
         )
     }
 }
