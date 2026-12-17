@@ -214,10 +214,10 @@ class TaskDatabase(context: android.content.Context) {
         val now = System.currentTimeMillis()
         val payload = JSONObject().put("title", title).put("notes", "").put("priority", priority)
             .put("status", "todo").put("due", due.ifBlank { JSONObject.NULL }).put("finished_at", JSONObject.NULL)
-        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("tasks", "task", id, payload.toString(), now), "upsert")
+        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
     }
     suspend fun advance(id: String, status: String) {
-        val current = dao.record("tasks", "task", id) ?: return
+        val current = dao.record("task-tracker", "task", id) ?: return
         val payload = JSONObject(current.payloadJson)
         val next = when(status) { "todo" -> "doing"; "doing" -> "done"; else -> "todo" }
         payload.put("status", next)
@@ -225,7 +225,7 @@ class TaskDatabase(context: android.content.Context) {
         dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis()), "upsert")
     }
     suspend fun delete(id: String) {
-        val current = dao.record("tasks", "task", id) ?: return
+        val current = dao.record("task-tracker", "task", id) ?: return
         dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
     }
     suspend fun registerInstalledApp(app: InstalledApp) {
