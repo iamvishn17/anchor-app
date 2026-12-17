@@ -214,7 +214,7 @@ class TaskDatabase(context: android.content.Context) {
         val id = java.util.UUID.randomUUID().toString().lowercase()
         val now = System.currentTimeMillis()
         val payload = JSONObject().put("title", title).put("notes", "").put("priority", priority)
-            .put("status", "todo").put("due", due.ifBlank { JSONObject.NULL }).put("finished_at", JSONObject.NULL)
+            .put("status", "todo").put("due", if (due.isBlank()) JSONObject.NULL else due).put("finished_at", JSONObject.NULL)
         dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
     }
     suspend fun advance(id: String, status: String) {
