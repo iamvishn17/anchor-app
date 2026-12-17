@@ -228,6 +228,17 @@ class TaskDatabase(context: android.content.Context) {
         val current = dao.record("tasks", "task", id) ?: return
         dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
     }
+    suspend fun registerInstalledApp(app: InstalledApp) {
+        val now = System.currentTimeMillis()
+        val payload = JSONObject().put("name", app.name).put("version", app.version)
+            .put("platform", "android").put("installed", true)
+            .put("android_available", app.androidSupport).put("windows_available", true)
+        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("anchor", "installed_app", app.id, payload.toString(), now), "upsert")
+    }
+    suspend fun unregisterApp(appId: String) {
+        val current = dao.record("anchor", "installed_app", appId) ?: return
+        dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
+    }
 }
 data class TaskItem(val id: String, val title: String, val due: String?, val priority: Int, val status: String, val notes: String)
 
