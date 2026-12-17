@@ -85,6 +85,13 @@ class AnchorAuth(context: Context) {
         accessToken = null
         secure.edit().clear().apply()
     }
+    fun revokeAndClear() {
+        try {
+            val currentToken = token()
+            request("/auth/logout", JSONObject().put("device_id", deviceId()), currentToken, setOf(204))
+        } catch (_: Exception) { }
+        clearSession()
+    }
     fun clearSession() = logoutLocal()
 
     fun request(path: String, body: JSONObject? = null, bearer: String? = null, accepted: Set<Int> = setOf(200)): JSONObject {
