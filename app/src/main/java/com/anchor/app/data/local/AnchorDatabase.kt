@@ -65,6 +65,9 @@ interface AnchorDao {
     @Query("SELECT * FROM outbox WHERE status='queued' AND next_attempt_at <= :now ORDER BY created_at LIMIT 100")
     suspend fun queued(now: Long): List<OutboxEntity>
 
+    @Query("UPDATE outbox SET status='queued' WHERE status='sending'")
+    suspend fun resetSending()
+
     @Query("SELECT COUNT(*) FROM outbox WHERE status IN ('queued','sending')")
     fun observePendingCount(): Flow<Int>
 
@@ -91,6 +94,12 @@ interface AnchorDao {
 
     @Query("SELECT COUNT(*) FROM records WHERE app_id=:app AND record_type=:type AND deleted=0")
     suspend fun countRecords(app: String, type: String): Int
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE status IN ('queued','sending','failed')")
+    suspend fun pendingCount(): Int
+
+    @Query("DELETE FROM records WHERE sync_state='synced'")
+    suspend fun clearSyncedRecords()
 
     @Query("DELETE FROM records")
     suspend fun clearRecords()
