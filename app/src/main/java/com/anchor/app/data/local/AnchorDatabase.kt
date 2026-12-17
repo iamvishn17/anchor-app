@@ -50,6 +50,9 @@ interface AnchorDao {
     @Query("SELECT * FROM records WHERE deleted = 0 ORDER BY updated_at DESC")
     fun observeRecords(): Flow<List<RecordEntity>>
 
+    @Query("SELECT * FROM records WHERE app_id='tasks' AND record_type='task' AND deleted=0 ORDER BY updated_at DESC")
+    suspend fun allTasks(): List<RecordEntity>
+
     @Query("SELECT * FROM records WHERE app_id=:appId AND record_type=:type AND id=:id LIMIT 1")
     suspend fun record(appId: String, type: String, id: String): RecordEntity?
 
