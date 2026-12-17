@@ -298,7 +298,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 label = "anchor-page-transition"
             ) { (activeSection, activeApp) ->
                 when {
-                    activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++ }, onBack = { selectedApp = null })
+                    activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
                     activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet, pendingCount, failedCount)
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet,
