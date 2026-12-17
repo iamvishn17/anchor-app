@@ -156,13 +156,15 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
 }
 
 class AnchorSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = try {
-        val auth = AnchorAuth(applicationContext)
-        if (!auth.isSignedIn()) return Result.success()
-        AnchorSyncEngine(applicationContext, auth, AnchorDatabase.get(applicationContext).dao()).sync()
-        Result.success()
-    } catch (_: Exception) {
-        Result.retry()
+    override suspend fun doWork(): Result {
+        return try {
+            val auth = AnchorAuth(applicationContext)
+            if (!auth.isSignedIn()) return Result.success()
+            AnchorSyncEngine(applicationContext, auth, AnchorDatabase.get(applicationContext).dao()).sync()
+            Result.success()
+        } catch (_: Exception) {
+            Result.retry()
+        }
     }
 }
 
