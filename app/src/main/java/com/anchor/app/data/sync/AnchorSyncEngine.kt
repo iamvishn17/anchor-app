@@ -177,7 +177,7 @@ object AnchorSyncScheduler {
     }
     fun runNow(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        val request = OneTimeWorkRequestBuilder<AnchorSyncWorker>().setConstraints(constraints).build()
+        val request = OneTimeWorkRequestBuilder<AnchorSyncWorker>().setConstraints(constraints).setInitialDelay(2, TimeUnit.SECONDS).build()
         WorkManager.getInstance(context).enqueueUniqueWork("anchor-sync-now", ExistingWorkPolicy.REPLACE, request)
     }
 }
