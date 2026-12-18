@@ -159,6 +159,24 @@ class MainActivity : ComponentActivity() {
             val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
             val platformList = manifest.optJSONArray("platforms") ?: (if (id == "task-tracker") JSONArray().put("windows").put("android") else JSONArray().put("windows"))
             val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
+            val declaresAndroid = (0 until platformList.length()).any { platformList.optString(it) == "android" }
+            val androidSupported = if (declaresAndroid && androidImplementation != null) {
+                val androidEntryPath = androidImplementation.optString("entry")
+                require(androidImplementation.optString("runtime") == "anchor.compose-schema.v1" &&
+                    androidEntryPath.startsWith("android/") && androidEntryPath.endsWith(".json")) {
+                    "This package declares an unsupported Android runtime."
+                }
+                val androidEntry = zip.getEntry("files/$androidEntryPath")
+                    ?: throw IllegalArgumentException("The Android implementation file is missing.")
+                val appSpec = JSONObject(zip.getInputStream(androidEntry).bufferedReader().use { it.readText() })
+                require(appSpec.optString("runtime") == "anchor.compose-schema.v1" &&
+                    appSpec.optInt("schema") == 1 && appSpec.optString("app_id") == id &&
+                    appSpec.optString("screen") == "tasks" && appSpec.optString("record_type") == "task") {
+                    "This Android implementation is not supported by this ANCHOR build."
+                }
+                true
+            } else false
+            require(!declaresAndroid || androidSupported) { "The package declares Android support but has no supported Android implementation." }
             val registry = File(filesDir, "installed-apps.json")
             val old = if (registry.exists()) JSONArray(registry.readText()) else JSONArray()
             val updated = JSONArray()
@@ -173,7 +191,7 @@ class MainActivity : ComponentActivity() {
                 .put("path", "extensions/$id/$version")
                 .put("packagePath", savedPackage.absolutePath)
                 .put("sha256", packageSha).put("signer", signer).put("platforms", platformList)
-                .put("androidSupport", id == "task-tracker" || androidImplementation != null || manifest.has("android"))
+                .put("androidSupport", androidSupported)
             updated.put(app)
             registry.writeText(updated.toString(2))
             temp.delete()
