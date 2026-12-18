@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.*
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.data.local.*
+import com.anchor.app.packages.RemotePackageReceiver
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -14,6 +15,15 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
     companion object {
         private val mutex = Mutex()
         private const val ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+    }
+    private val packageReceiver by lazy { RemotePackageReceiver(context, auth) }
+
+    private suspend fun receiveInstalledApp(row: JSONObject) {
+        if (row.optString("app_id") == "anchor" && row.optString("record_type") == "installed_app") {
+            val payload = JSONObject(row.optJSONObject("payload")?.toString() ?: "{}")
+            if (row.optBoolean("deleted", false)) payload.put("installed", false)
+            packageReceiver.receive(payload)
+        }
     }
 
     suspend fun sync() = mutex.withLock {
@@ -43,6 +53,7 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                 val row = rows.getJSONObject(i)
                 val old = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
                 if (old?.syncState != "pending" && old?.syncState != "failed") dao.putRecord(row.toRecord())
+                receiveInstalledApp(row)
             }
             val next = result.optString("next_app")
             if (next.isBlank() || next == "null") break
@@ -111,6 +122,7 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                 val row = changes.getJSONObject(i)
                 val local = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
                 if (local?.syncState != "pending" && local?.syncState != "failed") dao.putRecord(row.toRecord())
+                receiveInstalledApp(row)
             }
             state = state.copy(lastSeq = result.optLong("next_since", state.lastSeq),
                 lastSuccessAt = System.currentTimeMillis(), lastError = null)
