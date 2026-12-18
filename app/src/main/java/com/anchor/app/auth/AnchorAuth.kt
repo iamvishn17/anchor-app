@@ -108,11 +108,10 @@ class AnchorAuth(context: Context) {
             .header("apikey", apiKey())
             .header("Authorization", "Bearer ${token()}")
             .header("Content-Type", "application/octet-stream")
-            .header("x-upsert", "true")
             .post(bytes.toRequestBody("application/octet-stream".toMediaType()))
             .build()
         http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw AnchorApiException(response.code, "storage_upload", "Could not upload the .anc package to Supabase Storage (HTTP ${response.code}).")
+            if (!response.isSuccessful && response.code != 409) throw AnchorApiException(response.code, "storage_upload", "Could not upload the .anc package to Supabase Storage (HTTP ${response.code}).")
         }
     }
     fun logoutLocal() = clearSession()
