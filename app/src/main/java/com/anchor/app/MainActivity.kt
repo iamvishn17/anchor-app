@@ -5,6 +5,8 @@ import kotlinx.coroutines.withContext
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -60,6 +62,7 @@ import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.sync.AnchorSyncScheduler
+import com.anchor.app.data.sync.AnchorSyncEngine
 
 private var Ink = Color(0xFF17191C)
 private var Muted = Color(0xFF777D86)
@@ -339,6 +342,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var syncRunning by remember { mutableStateOf(false) }
     val syncStatus = when {
         syncRunning -> "Syncing"
+        !isNetworkAvailable(context) -> "Offline"
         failedCount > 0 -> "Sync error"
         pendingCount > 0 -> "Waiting to sync"
         else -> "Synced"
@@ -347,7 +351,11 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
         appScope.launch {
             syncRunning = true
             try {
-                withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncScheduler.runNow(context) }
+                withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncEngine(context, auth, syncDao).sync() }
+                notice = "All local changes are synced."
+            } catch (e: Exception) {
+                notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
+                    else "Changes remain saved locally. Sync failed."
             } finally { syncRunning = false }
         }
     }
@@ -533,6 +541,15 @@ private fun SyncStatusButton(status: String, onClick: () -> Unit) {
     val tint = when (status) { "Synced" -> Green; "Syncing" -> Accent; "Sync error" -> Red; else -> Muted }
     IconButton(onClick = onClick) { Icon(Icons.Rounded.Wifi, "Sync status: $status. Tap to sync now.", tint = tint) }
 }
+
+private fun isNetworkAvailable(context: android.content.Context): Boolean {
+    val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
 private fun pageOrder(section: Section, app: String?): Int =
     if (app != null) 3 else when (section) { Section.APPS -> 0; Section.DASHBOARD -> 1; Section.SERVICES -> 2 }
 
