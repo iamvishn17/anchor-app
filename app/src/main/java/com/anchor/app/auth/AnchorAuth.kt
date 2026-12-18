@@ -39,10 +39,12 @@ class AnchorAuth(context: Context) {
         prefs.edit().putString("server_url", clean).apply()
     }
     fun deviceId(): String {
-        val existing = prefs.getString("device_id", null)
+        val account = accountId() ?: "unbound"
+        val key = "device_id_$account"
+        val existing = prefs.getString(key, null)
         if (existing != null) return existing
         val created = UUID.randomUUID().toString().lowercase()
-        prefs.edit().putString("device_id", created).apply()
+        prefs.edit().putString(key, created).apply()
         return created
     }
     fun username(): String? = secure.getString("email", null)
