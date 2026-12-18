@@ -52,7 +52,10 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
                 val old = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
-                if (old?.syncState != "pending" && old?.syncState != "failed") dao.putRecord(row.toRecord())
+                if (old?.syncState != "pending" && old?.syncState != "failed") {
+                    if (row.optBoolean("deleted", false)) dao.deleteRecord(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
+                    else dao.putRecord(row.toRecord())
+                }
                 receiveInstalledApp(row)
             }
             val next = result.optString("next_app")
@@ -121,7 +124,10 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             for (i in 0 until changes.length()) {
                 val row = changes.getJSONObject(i)
                 val local = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
-                if (local?.syncState != "pending" && local?.syncState != "failed") dao.putRecord(row.toRecord())
+                if (local?.syncState != "pending" && local?.syncState != "failed") {
+                    if (row.optBoolean("deleted", false)) dao.deleteRecord(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
+                    else dao.putRecord(row.toRecord())
+                }
                 receiveInstalledApp(row)
             }
             state = state.copy(lastSeq = result.optLong("next_since", state.lastSeq),
