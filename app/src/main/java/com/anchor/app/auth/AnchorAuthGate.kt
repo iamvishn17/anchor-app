@@ -93,8 +93,10 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                                         withContext(Dispatchers.IO) {
                                             if (page == "create") auth.register(email, password, confirmation)
                                             else auth.login(email, password)
-                                            if (auth.consumeAccountChanged()) {
-                                                val dao = AnchorDatabase.get(context).dao()
+                                            val dao = AnchorDatabase.get(context).dao()
+                                            val previousAccount = dao.lastAccountId()
+                                            val hasUnownedData = previousAccount == null && dao.hasLocalData()
+                                            if (auth.consumeAccountChanged() || (previousAccount != null && previousAccount != auth.accountId()) || hasUnownedData) {
                                                 dao.clearRecords()
                                                 dao.clearOutbox()
                                                 dao.clearSyncState()
