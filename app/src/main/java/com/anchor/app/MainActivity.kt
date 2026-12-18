@@ -67,7 +67,7 @@ import com.anchor.app.data.sync.AnchorSyncEngine
 
 private var Ink = Color(0xFF17191C)
 private var Muted = Color(0xFF777D86)
-private val Accent = Color(0xFFEF6B3A)
+private var Accent = Color(0xFFEF6B3A)
 private var CanvasBg = Color(0xFFF4F5F6)
 private var Line = Color(0xFFE8EAED)
 private var Green = Color(0xFF27966F)
@@ -87,13 +87,14 @@ class MainActivity : ComponentActivity() {
             var themeMode by remember { mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system") }
             val dark = themeMode == "dark" || (themeMode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
             IsDark = dark
-            Ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF17191C)
-            Muted = if (dark) Color(0xFFA4AAB4) else Color(0xFF777D86)
-            CanvasBg = if (dark) Color(0xFF111316) else Color(0xFFF4F5F6)
-            CardBg = if (dark) Color(0xFF1C2025) else Color.White
-            Line = if (dark) Color(0xFF30363D) else Color(0xFFE8EAED)
-            Green = if (dark) Color(0xFF56C69B) else Color(0xFF27966F)
-            Red = if (dark) Color(0xFFFF7777) else Color(0xFFD94B4B)
+            Ink = if (dark) Color(0xFFF0F6FC) else Color(0xFF17191C)
+            Muted = if (dark) Color(0xFFC9D1D9) else Color(0xFF777D86)
+            CanvasBg = if (dark) Color(0xFF0D1117) else Color(0xFFF4F5F6)
+            CardBg = if (dark) Color(0xFF161B22) else Color.White
+            Line = if (dark) Color(0xFF3A4652) else Color(0xFFE8EAED)
+            Green = if (dark) Color(0xFF3FB950) else Color(0xFF27966F)
+            Red = if (dark) Color(0xFFFF7B72) else Color(0xFFD94B4B)
+            Accent = if (dark) Color(0xFFFF9A66) else Color(0xFFEF6B3A)
             MaterialTheme(
                 colorScheme = if (dark) darkColorScheme(
                     primary = Color(0xFFE5E7EB), secondary = Accent, background = CanvasBg,
