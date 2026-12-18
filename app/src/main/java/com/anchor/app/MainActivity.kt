@@ -1,6 +1,7 @@
 package com.anchor.app
 
 import android.content.ContentValues
+import kotlinx.coroutines.withContext
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
@@ -57,6 +58,7 @@ import androidx.compose.animation.core.tween
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
+import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.sync.AnchorSyncScheduler
 
 private val Ink = Color(0xFF17191C)
@@ -149,6 +151,14 @@ class MainActivity : ComponentActivity() {
                 zip.getInputStream(entry).use { input -> out.outputStream().use { output -> input.copyTo(output) } }
             }
 
+            val packageDir = File(filesDir, "packages").apply { mkdirs() }
+            val savedPackage = File(packageDir, "$id-$version.anc")
+            temp.copyTo(savedPackage, overwrite = true)
+            val packageSha = MessageDigest.getInstance("SHA-256").digest(savedPackage.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
+            val platformList = manifest.optJSONArray("platforms") ?: JSONArray().put("windows")
+            val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
             val registry = File(filesDir, "installed-apps.json")
             val old = if (registry.exists()) JSONArray(registry.readText()) else JSONArray()
             val updated = JSONArray()
@@ -161,7 +171,9 @@ class MainActivity : ComponentActivity() {
                 .put("publisher", manifest.optString("publisher"))
                 .put("installedAt", System.currentTimeMillis())
                 .put("path", "extensions/$id/$version")
-                .put("androidSupport", id == "task-tracker" || manifest.has("android"))
+                .put("packagePath", savedPackage.absolutePath)
+                .put("sha256", packageSha).put("signer", signer).put("platforms", platformList)
+                .put("androidSupport", id == "task-tracker" || androidImplementation != null || manifest.has("android"))
             updated.put(app)
             registry.writeText(updated.toString(2))
             temp.delete()
@@ -172,7 +184,8 @@ class MainActivity : ComponentActivity() {
 
 data class InstalledApp(
     val id: String, val name: String, val version: String,
-    val description: String, val publisher: String, val androidSupport: Boolean
+    val description: String, val publisher: String, val androidSupport: Boolean,
+    val packagePath: String, val sha256: String, val signer: String, val platforms: List<String>
 )
 
 private fun loadApps(context: android.content.Context): List<InstalledApp> {
@@ -183,7 +196,9 @@ private fun loadApps(context: android.content.Context): List<InstalledApp> {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             InstalledApp(o.optString("id"), o.optString("name"), o.optString("version"),
-                o.optString("description"), o.optString("publisher"), o.optBoolean("androidSupport"))
+                o.optString("description"), o.optString("publisher"), o.optBoolean("androidSupport"),
+                o.optString("packagePath"), o.optString("sha256"), o.optString("signer"),
+                (o.optJSONArray("platforms") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } })
         }
     } catch (_: Exception) { emptyList() }
 }
@@ -229,16 +244,21 @@ class TaskDatabase(context: android.content.Context) {
         val current = dao.record("task-tracker", "task", id) ?: return
         dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
     }
-    suspend fun registerInstalledApp(app: InstalledApp) {
-        val now = System.currentTimeMillis()
-        val payload = JSONObject().put("name", app.name).put("version", app.version)
-            .put("platform", "android").put("installed", true)
-            .put("android_available", app.androidSupport).put("windows_available", true)
-        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("anchor", "installed_app", app.id, payload.toString(), now), "upsert")
+    suspend fun registerInstalledApp(app: InstalledApp, auth: AnchorAuth) {
+        val account = auth.accountId() ?: throw IllegalStateException("Sign in before syncing installed apps.")
+        val storagePath = "$account/${app.sha256}.anc"
+        auth.uploadPackage(storagePath, File(app.packagePath).readBytes())
+        val payload = JSONObject().put("app_id", app.id).put("name", app.name).put("version", app.version)
+            .put("sha256", app.sha256).put("storage_path", storagePath).put("signer", app.signer)
+            .put("platforms", JSONArray(app.platforms)).put("installed", true)
+        val recordId = AnchorIds.installedAppRecordId(app.id)
+        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()), "upsert")
     }
     suspend fun unregisterApp(appId: String) {
-        val current = dao.record("anchor", "installed_app", appId) ?: return
-        dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
+        val recordId = AnchorIds.installedAppRecordId(appId)
+        val current = dao.record("anchor", "installed_app", recordId) ?: return
+        val payload = JSONObject(current.payloadJson).put("app_id", appId).put("installed", false)
+        dao.saveLocalChange(current.copy(payloadJson = payload.toString(), updatedAt = System.currentTimeMillis()), "upsert")
     }
 }
 data class TaskItem(val id: String, val title: String, val due: String?, val priority: Int, val status: String, val notes: String)
@@ -263,6 +283,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var error by remember { mutableStateOf<String?>(null) }
     var taskVersion by remember { mutableIntStateOf(0) }
     var serverDraft by remember { mutableStateOf(auth.serverUrl()) }
+    var keyDraft by remember { mutableStateOf(auth.apiKey()) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -271,7 +292,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 apps = loadApps(context)
                 apps.lastOrNull()?.let { installed ->
                     appScope.launch {
-                        taskDb.registerInstalledApp(installed)
+                        withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.registerInstalledApp(installed, auth) }
                         AnchorSyncScheduler.runNow(context)
                     }
                 }
@@ -343,13 +364,14 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Signed in as ${auth.username() ?: "ANCHOR user"}", color = Muted, fontSize = 13.sp)
-                    OutlinedTextField(serverDraft, { serverDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Server address") })
-                    Text("Your account data syncs through this server. Use HTTPS except for local testing.", color = Muted, fontSize = 11.sp)
+                    OutlinedTextField(serverDraft, { serverDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase project URL") })
+                    OutlinedTextField(keyDraft, { keyDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase publishable key") })
+                    Text("Use a publishable key only. Never use a service_role or secret key.", color = Muted, fontSize = 11.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    try { auth.saveServerUrl(serverDraft); showSettings = false; AnchorSyncScheduler.runNow(context) }
+                    try { auth.saveSupabaseConfig(serverDraft, keyDraft); showSettings = false; AnchorSyncScheduler.runNow(context) }
                     catch (e: Exception) { error = e.message }
                 }) { Text("Save") }
             },
