@@ -100,6 +100,19 @@ class AnchorAuth(context: Context) {
         rpc("register_device", JSONObject().put("p_device", deviceId())
             .put("p_name", Build.MODEL?.take(100) ?: "Android device").put("p_platform", "android"))
     }
+    fun uploadPackage(storagePath: String, bytes: ByteArray) {
+        val request = Request.Builder()
+            .url(serverUrl() + "/storage/v1/object/anc-packages/" + storagePath)
+            .header("apikey", apiKey())
+            .header("Authorization", "Bearer ${token()}")
+            .header("Content-Type", "application/octet-stream")
+            .header("x-upsert", "true")
+            .post(bytes.toRequestBody("application/octet-stream".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw AnchorApiException(response.code, "storage_upload", "Could not upload the .anc package to Supabase Storage (HTTP ${response.code}).")
+        }
+    }
     fun logoutLocal() = clearSession()
     fun revokeAndClear() {
         try {
