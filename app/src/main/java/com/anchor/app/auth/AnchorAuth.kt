@@ -111,6 +111,29 @@ class AnchorAuth(context: Context) {
         rpc("register_device", JSONObject().put("p_device", deviceId())
             .put("p_name", Build.MODEL?.take(100) ?: "Android device").put("p_platform", "android"))
     }
+    fun downloadPackage(storagePath: String): ByteArray {
+        require(storagePath.isNotBlank() && !storagePath.startsWith("/") && !storagePath.contains("..")) {
+            "Invalid package Storage path."
+        }
+        fun download(bearer: String): Pair<Int, ByteArray> {
+            val request = Request.Builder()
+                .url(serverUrl() + "/storage/v1/object/anc-packages/" + storagePath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") })
+                .header("apikey", apiKey())
+                .header("Authorization", "Bearer $bearer")
+                .get().build()
+            http.newCall(request).execute().use { response ->
+                return response.code to (response.body?.bytes() ?: ByteArray(0))
+            }
+        }
+        val first = download(token())
+        val result = if (first.first == 401) download(refresh()) else first
+        if (result.first !in 200..299) {
+            throw AnchorApiException(result.first, "storage_download",
+                "Could not download the .anc package from Supabase Storage (HTTP ${result.first}).")
+        }
+        return result.second
+    }
+
     fun uploadPackage(storagePath: String, bytes: ByteArray) {
         val request = Request.Builder()
             .url(serverUrl() + "/storage/v1/object/anc-packages/" + storagePath)

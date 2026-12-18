@@ -59,6 +59,9 @@ interface AnchorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putRecord(record: RecordEntity)
 
+    @Query("DELETE FROM records WHERE app_id=:app AND record_type=:type AND id=:id")
+    suspend fun deleteRecord(app: String, type: String, id: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putOutbox(op: OutboxEntity)
 
