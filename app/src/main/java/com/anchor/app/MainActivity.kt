@@ -61,13 +61,14 @@ import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.sync.AnchorSyncScheduler
 
-private val Ink = Color(0xFF17191C)
-private val Muted = Color(0xFF777D86)
+private var Ink = Color(0xFF17191C)
+private var Muted = Color(0xFF777D86)
 private val Accent = Color(0xFFEF6B3A)
-private val CanvasBg = Color(0xFFF4F5F6)
-private val Line = Color(0xFFE8EAED)
-private val Green = Color(0xFF27966F)
-private val Red = Color(0xFFD94B4B)
+private var CanvasBg = Color(0xFFF4F5F6)
+private var Line = Color(0xFFE8EAED)
+private var Green = Color(0xFF27966F)
+private var Red = Color(0xFFD94B4B)
+private var CardBg = Color.White
 
 class MainActivity : ComponentActivity() {
     private lateinit var taskDb: TaskDatabase
@@ -78,11 +79,23 @@ class MainActivity : ComponentActivity() {
         taskDb = TaskDatabase(this)
         setContent {
             MaterialTheme(
-                colorScheme = lightColorScheme(
+                val themePrefs = getSharedPreferences("anchor_ui", MODE_PRIVATE)
+                var themeMode by remember { mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system") }
+                val dark = themeMode == "dark" || (themeMode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
+                Ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF17191C)
+                Muted = if (dark) Color(0xFFA4AAB4) else Color(0xFF777D86)
+                CanvasBg = if (dark) Color(0xFF111316) else Color(0xFFF4F5F6)
+                CardBg = if (dark) Color(0xFF1C2025) else Color.White
+                Line = if (dark) Color(0xFF30363D) else Color(0xFFE8EAED)
+                Green = if (dark) Color(0xFF56C69B) else Color(0xFF27966F)
+                Red = if (dark) Color(0xFFFF7777) else Color(0xFFD94B4B)
+                MaterialTheme(colorScheme = if (dark) darkColorScheme(
+                    primary = Color(0xFFE5E7EB), secondary = Accent, background = CanvasBg,
+                    surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
+                ) else lightColorScheme(
                     primary = Ink, secondary = Accent, background = CanvasBg,
-                    surface = Color.White, onSurface = Ink, onBackground = Ink
-                )
-            ) {
+                    surface = CardBg, onSurface = Ink, onBackground = Ink
+                )) {
                 val auth = remember { AnchorAuth(this@MainActivity) }
                 var signedIn by remember { mutableStateOf(auth.isSignedIn()) }
                 LaunchedEffect(signedIn) {
@@ -93,7 +106,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     if (signedIn) {
-                        AnchorApp(taskDb = taskDb, auth = auth, onSignOut = { signedIn = false }, install = { uri -> installAnc(uri) })
+                        AnchorApp(taskDb = taskDb, auth = auth, onSignOut = { signedIn = false }, install = { uri -> installAnc(uri) }, themeMode = themeMode, onThemeChange = { mode -> themeMode = mode; themePrefs.edit().putString("theme_mode", mode).apply() })
                     } else {
                         AnchorAuthGate(auth) { signedIn = true }
                     }
@@ -297,7 +310,7 @@ data class TaskItem(val id: String, val title: String, val due: String?, val pri
 private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
 
 @Composable
-private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String) {
+private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String, themeMode: String, onThemeChange: (String) -> Unit) {
     val context = LocalContext.current
     val appScope = rememberCoroutineScope()
     val syncDao = remember { AnchorDatabase.get(context).dao() }
@@ -315,6 +328,21 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var taskVersion by remember { mutableIntStateOf(0) }
     var serverDraft by remember { mutableStateOf(auth.serverUrl()) }
     var keyDraft by remember { mutableStateOf(auth.apiKey()) }
+    var syncRunning by remember { mutableStateOf(false) }
+    val syncStatus = when {
+        syncRunning -> "Syncing"
+        failedCount > 0 -> "Sync error"
+        pendingCount > 0 -> "Waiting to sync"
+        else -> "Synced"
+    }
+    fun manualSync() {
+        appScope.launch {
+            syncRunning = true
+            try {
+                withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncScheduler.runNow(context) }
+            } finally { syncRunning = false }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -342,15 +370,19 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
         val tablet = maxWidth >= 760.dp
         Column(Modifier.fillMaxSize()) {
             if (tablet) {
-                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true })
+                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
             } else {
-                PhoneHeader()
+                PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
             }
             AnimatedContent(
                 targetState = section to selectedApp,
                 transitionSpec = {
-                    (slideInHorizontally { width -> width / 3 } + fadeIn())
-                        .togetherWith(slideOutHorizontally { width -> -width / 3 } + fadeOut())
+                    val initialIndex = pageOrder(initialState.first, initialState.second)
+                    val targetIndex = pageOrder(targetState.first, targetState.second)
+                    val toEarlier = targetIndex < initialIndex
+                    val enter = if (toEarlier) slideInHorizontally { width -> -width / 3 } else slideInHorizontally { width -> width / 3 }
+                    val exit = if (toEarlier) slideOutHorizontally { width -> width / 3 } else slideOutHorizontally { width -> -width / 3 }
+                    (enter + fadeIn()).togetherWith(exit + fadeOut())
                 },
                 label = "anchor-page-transition"
             ) { (activeSection, activeApp) ->
@@ -377,6 +409,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 section = section,
                 onSelect = { section = it; selectedApp = null },
                 onSettings = { showSettings = true },
+                onAccount = { showSettings = true },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
             )
         }
@@ -398,7 +431,14 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             title = { Text("ANCHOR settings") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Account", fontWeight = FontWeight.SemiBold)
                     Text("Signed in as ${auth.username() ?: "ANCHOR user"}", color = Muted, fontSize = 13.sp)
+                    Text("Appearance", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
+                            FilterChip(selected = themeMode == value, onClick = { onThemeChange(value) }, label = { Text(label) })
+                        }
+                    }
                     OutlinedTextField(serverDraft, { serverDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase project URL") })
                     OutlinedTextField(keyDraft, { keyDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase publishable key") })
                     Text("Use a publishable key only. Never use a service_role or secret key.", color = Muted, fontSize = 11.sp)
@@ -445,12 +485,12 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
 }
 
 @Composable
-private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettings: () -> Unit) {
+private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettings: () -> Unit, onAccount: () -> Unit, syncStatus: String, onSync: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("ANCHOR", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-        Spacer(Modifier.weight(1f))
-        Surface(shape = RoundedCornerShape(40.dp), color = Color.White, shadowElevation = 5.dp) {
-            BoxWithConstraints(Modifier.widthIn(min = 285.dp).padding(5.dp)) {
+        Spacer(Modifier.width(18.dp))
+        Surface(shape = RoundedCornerShape(40.dp), color = CardBg, shadowElevation = 3.dp, modifier = Modifier.weight(1f).widthIn(max = 520.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
                 val tabWidth = maxWidth / 3
                 val index = Section.values().indexOf(section).coerceAtLeast(0)
                 val capsuleX by animateDpAsState(tabWidth * index, tween(280), label = "tablet-nav-capsule")
@@ -464,27 +504,36 @@ private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettin
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = {}) { Icon(Icons.Rounded.NotificationsNone, "Notifications", tint = Ink) }
+        Spacer(Modifier.width(12.dp))
+        SyncStatusButton(syncStatus, onSync)
         IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = Ink) }
-        Box(Modifier.size(40.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
-            Text("A", color = Color.White, fontWeight = FontWeight.Bold)
-        }
+        IconButton(onClick = onAccount) { Icon(Icons.Rounded.AccountCircle, "Account", tint = Ink) }
     }
 }
 
 @Composable
-private fun PhoneHeader() {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun PhoneHeader(onAccount: () -> Unit, syncStatus: String, onSync: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("ANCHOR", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+        Spacer(Modifier.weight(1f))
+        SyncStatusButton(syncStatus, onSync)
+        IconButton(onClick = onAccount) { Icon(Icons.Rounded.AccountCircle, "Account", tint = Ink) }
     }
 }
+@Composable
+private fun SyncStatusButton(status: String, onClick: () -> Unit) {
+    val tint = when (status) { "Synced" -> Green; "Syncing" -> Accent; "Sync error" -> Red; else -> Muted }
+    IconButton(onClick = onClick) { Icon(Icons.Rounded.Wifi, "Sync status: $status. Tap to sync now.", tint = tint) }
+}
+private fun pageOrder(section: Section, app: String?): Int =
+    if (app != null) 3 else when (section) { Section.APPS -> 0; Section.DASHBOARD -> 1; Section.SERVICES -> 2 }
 
 @Composable
 private fun PhoneFloatingControls(
     section: Section,
     onSelect: (Section) -> Unit,
     onSettings: () -> Unit,
+    onAccount: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -492,7 +541,7 @@ private fun PhoneFloatingControls(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(shape = RoundedCornerShape(32.dp), color = Color.White, shadowElevation = 12.dp, modifier = Modifier.weight(1f)) {
+        Surface(shape = RoundedCornerShape(32.dp), color = CardBg, shadowElevation = 12.dp, modifier = Modifier.weight(1f)) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
                 val tabWidth = maxWidth / 3
                 val index = Section.values().indexOf(section).coerceAtLeast(0)
@@ -508,10 +557,11 @@ private fun PhoneFloatingControls(
                 }
             }
         }
-        Surface(shape = CircleShape, color = Color.White, shadowElevation = 12.dp, modifier = Modifier.size(54.dp).clickable(onClick = onSettings)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Ink, modifier = Modifier.size(23.dp))
-            }
+        Surface(shape = CircleShape, color = CardBg, shadowElevation = 12.dp, modifier = Modifier.size(50.dp).clickable(onClick = onSettings)) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Settings, "Settings", tint = Ink, modifier = Modifier.size(22.dp)) }
+        }
+        Surface(shape = CircleShape, color = CardBg, shadowElevation = 12.dp, modifier = Modifier.size(50.dp).clickable(onClick = onAccount)) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AccountCircle, "Account", tint = Ink, modifier = Modifier.size(25.dp)) }
         }
     }
 }
@@ -540,7 +590,7 @@ private fun DashboardScreen(appCount: Int, tablet: Boolean, pendingCount: Int, f
                 }
             }
             if (tablet) {
-                Surface(shape = RoundedCornerShape(14.dp), color = Color.White) {
+                Surface(shape = RoundedCornerShape(14.dp), color = CardBg) {
                     Row(Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Last 7 days", fontSize = 12.sp); Spacer(Modifier.width(16.dp)); Icon(Icons.Rounded.ExpandMore, null)
                     }
@@ -577,7 +627,7 @@ private fun DashboardScreen(appCount: Int, tablet: Boolean, pendingCount: Int, f
 
 @Composable
 private fun StatCard(title: String, value: String, footer: String, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 2.dp) {
+    Surface(modifier, shape = RoundedCornerShape(20.dp), color = CardBg, shadowElevation = 2.dp) {
         Column(Modifier.padding(if (title.length > 12) 14.dp else 17.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -595,7 +645,7 @@ private fun StatCard(title: String, value: String, footer: String, modifier: Mod
 
 @Composable
 private fun PerformanceCard(modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 2.dp) {
+    Surface(modifier, shape = RoundedCornerShape(20.dp), color = CardBg, shadowElevation = 2.dp) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Performance Overview", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -623,7 +673,7 @@ private fun PerformanceCard(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ProductivityCard(modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 2.dp) {
+    Surface(modifier, shape = RoundedCornerShape(20.dp), color = CardBg, shadowElevation = 2.dp) {
         Column(Modifier.padding(20.dp)) {
             Text("Productivity Score", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -651,7 +701,7 @@ private fun ProductivityCard(modifier: Modifier = Modifier) {
 
 @Composable
 private fun MiniMetric(title: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+    Surface(modifier, shape = RoundedCornerShape(16.dp), color = CardBg, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
         Column(Modifier.padding(13.dp)) {
             Text(title, color = Muted, fontSize = 11.sp)
             Text(value, fontSize = 23.sp, fontWeight = FontWeight.Bold)
@@ -672,7 +722,7 @@ private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () 
             }
         }
         Spacer(Modifier.height(20.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Inventory2, null, tint = Accent)
@@ -712,7 +762,7 @@ private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () 
             }
         }
         Spacer(Modifier.height(14.dp))
-        Surface(shape = RoundedCornerShape(18.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Security, null, tint = Green)
                 Spacer(Modifier.width(12.dp))
@@ -731,7 +781,7 @@ private fun ServicesScreen(apps: List<InstalledApp>, tablet: Boolean) {
         Text("Services", fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Text("Background services provided by installed applications.", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 if (apps.none { it.id == "task-tracker" }) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
@@ -782,7 +832,7 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
             }
         }
         Spacer(Modifier.height(16.dp))
-        Surface(color = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 Text("New task", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 Spacer(Modifier.height(10.dp))
@@ -824,7 +874,7 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
             MiniMetric("Done", done.toString(), Modifier.weight(1f))
         }
         Spacer(Modifier.height(14.dp))
-        Surface(color = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Tasks", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
