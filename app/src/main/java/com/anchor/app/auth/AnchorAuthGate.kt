@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.anchor.app.data.local.AnchorDatabase
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -38,6 +40,7 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     BoxWithConstraints(Modifier.fillMaxSize().background(AuthBg).padding(22.dp), contentAlignment = Alignment.Center) {
         val wide = maxWidth >= 600.dp
@@ -90,6 +93,12 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                                         withContext(Dispatchers.IO) {
                                             if (page == "create") auth.register(email, password, confirmation)
                                             else auth.login(email, password)
+                                            if (auth.consumeAccountChanged()) {
+                                                val dao = AnchorDatabase.get(context).dao()
+                                                dao.clearRecords()
+                                                dao.clearOutbox()
+                                                dao.clearSyncState()
+                                            }
                                         }
                                         onAuthenticated()
                                     } catch (e: Exception) { error = e.message ?: "Could not connect to the server." }
