@@ -62,6 +62,7 @@ import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.sync.AnchorSyncScheduler
+import com.anchor.app.packages.RemotePackageReceiver
 import com.anchor.app.data.sync.AnchorSyncEngine
 
 private var Ink = Color(0xFF17191C)
@@ -241,7 +242,8 @@ class MainActivity : ComponentActivity() {
 data class InstalledApp(
     val id: String, val name: String, val version: String,
     val description: String, val publisher: String, val androidSupport: Boolean,
-    val packagePath: String, val sha256: String, val signer: String, val platforms: List<String>
+    val packagePath: String, val sha256: String, val signer: String, val platforms: List<String>,
+    val installStatus: String = "", val remote: Boolean = false
 )
 
 private fun loadApps(context: android.content.Context): List<InstalledApp> {
@@ -254,7 +256,8 @@ private fun loadApps(context: android.content.Context): List<InstalledApp> {
             InstalledApp(o.optString("id"), o.optString("name"), o.optString("version"),
                 o.optString("description"), o.optString("publisher"), o.optBoolean("androidSupport"),
                 o.optString("packagePath"), o.optString("sha256"), o.optString("signer"),
-                (o.optJSONArray("platforms") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } })
+                (o.optJSONArray("platforms") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
+                o.optString("installStatus"), o.optBoolean("remote"))
         }
     } catch (_: Exception) { emptyList() }
 }
@@ -335,6 +338,8 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
     var section by remember { mutableStateOf(Section.DASHBOARD) }
     var apps by remember { mutableStateOf(loadApps(context)) }
+    val packageReceiver = remember { RemotePackageReceiver(context, auth) }
+    var pendingRemoteApps by remember { mutableStateOf(packageReceiver.pending()) }
     var selectedApp by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -354,6 +359,8 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             syncRunning = true
             try {
                 withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncEngine(context, auth, syncDao).sync() }
+                apps = loadApps(context)
+                pendingRemoteApps = packageReceiver.pending()
                 notice = "All local changes are synced."
             } catch (e: Exception) {
                 notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
@@ -408,8 +415,16 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                     activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
                     activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet, pendingCount, failedCount)
                     activeSection == Section.APPS -> AppsScreen(
-                        apps, tablet,
+                        apps, tablet, pendingRemoteApps,
                         onInstall = { picker.launch(arrayOf("*/*")) },
+                        onApproveRemote = { app ->
+                            try {
+                                packageReceiver.approve(app.appId)
+                                apps = loadApps(context)
+                                pendingRemoteApps = packageReceiver.pending()
+                                notice = app.name + " installed."
+                            } catch (e: Exception) { error = e.message ?: "Could not install this app." }
+                        },
                         onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
                         onRemove = { app ->
                             removeApp(context, app.id)
@@ -737,7 +752,7 @@ private fun MiniMetric(title: String, value: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () -> Unit, onOpen: (InstalledApp) -> Unit, onRemove: (InstalledApp) -> Unit) {
+private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, pendingRemoteApps: List<RemotePackageReceiver.Pending>, onInstall: () -> Unit, onApproveRemote: (RemotePackageReceiver.Pending) -> Unit, onOpen: (InstalledApp) -> Unit, onRemove: (InstalledApp) -> Unit) {
     PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -749,6 +764,30 @@ private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () 
             }
         }
         Spacer(Modifier.height(20.dp))
+        if (pendingRemoteApps.isNotEmpty()) {
+            Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Security, null, tint = Accent)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Waiting for your approval", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(pendingRemoteApps.size.toString(), color = Muted, fontSize = 12.sp)
+                    }
+                    pendingRemoteApps.forEach { pending ->
+                        HorizontalDivider(color = Line)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(pending.name, fontWeight = FontWeight.SemiBold)
+                                Text("v${pending.version} · ${pending.reason}", color = Muted, fontSize = 11.sp)
+                            }
+                            Button(onClick = { onApproveRemote(pending) }) { Text("Install") }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
         Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -778,7 +817,7 @@ private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () 
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(app.name, fontWeight = FontWeight.SemiBold)
-                                Text("v${app.version} · ${if (app.androidSupport) "Android ready" else "Android implementation needed"}", color = Muted, fontSize = 11.sp)
+                                Text("v${app.version} · ${app.installStatus.ifBlank { if (app.androidSupport) "Android ready" else "Android implementation needed" }}", color = Muted, fontSize = 11.sp)
                                 if (app.description.isNotBlank()) Text(app.description, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             TextButton(onClick = { onOpen(app) }) { Text("Open") }
