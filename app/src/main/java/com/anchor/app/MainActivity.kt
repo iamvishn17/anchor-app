@@ -78,24 +78,25 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         taskDb = TaskDatabase(this)
         setContent {
+            val themePrefs = getSharedPreferences("anchor_ui", MODE_PRIVATE)
+            var themeMode by remember { mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system") }
+            val dark = themeMode == "dark" || (themeMode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
+            Ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF17191C)
+            Muted = if (dark) Color(0xFFA4AAB4) else Color(0xFF777D86)
+            CanvasBg = if (dark) Color(0xFF111316) else Color(0xFFF4F5F6)
+            CardBg = if (dark) Color(0xFF1C2025) else Color.White
+            Line = if (dark) Color(0xFF30363D) else Color(0xFFE8EAED)
+            Green = if (dark) Color(0xFF56C69B) else Color(0xFF27966F)
+            Red = if (dark) Color(0xFFFF7777) else Color(0xFFD94B4B)
             MaterialTheme(
-                val themePrefs = getSharedPreferences("anchor_ui", MODE_PRIVATE)
-                var themeMode by remember { mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system") }
-                val dark = themeMode == "dark" || (themeMode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
-                Ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF17191C)
-                Muted = if (dark) Color(0xFFA4AAB4) else Color(0xFF777D86)
-                CanvasBg = if (dark) Color(0xFF111316) else Color(0xFFF4F5F6)
-                CardBg = if (dark) Color(0xFF1C2025) else Color.White
-                Line = if (dark) Color(0xFF30363D) else Color(0xFFE8EAED)
-                Green = if (dark) Color(0xFF56C69B) else Color(0xFF27966F)
-                Red = if (dark) Color(0xFFFF7777) else Color(0xFFD94B4B)
-                MaterialTheme(colorScheme = if (dark) darkColorScheme(
+                colorScheme = if (dark) darkColorScheme(
                     primary = Color(0xFFE5E7EB), secondary = Accent, background = CanvasBg,
                     surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
                 ) else lightColorScheme(
                     primary = Ink, secondary = Accent, background = CanvasBg,
                     surface = CardBg, onSurface = Ink, onBackground = Ink
-                )) {
+                )
+            ) {
                 val auth = remember { AnchorAuth(this@MainActivity) }
                 var signedIn by remember { mutableStateOf(auth.isSignedIn()) }
                 LaunchedEffect(signedIn) {
@@ -106,7 +107,14 @@ class MainActivity : ComponentActivity() {
                 }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     if (signedIn) {
-                        AnchorApp(taskDb = taskDb, auth = auth, onSignOut = { signedIn = false }, install = { uri -> installAnc(uri) }, themeMode = themeMode, onThemeChange = { mode -> themeMode = mode; themePrefs.edit().putString("theme_mode", mode).apply() })
+                        AnchorApp(
+                            taskDb = taskDb, auth = auth, onSignOut = { signedIn = false },
+                            install = { uri -> installAnc(uri) }, themeMode = themeMode,
+                            onThemeChange = { mode ->
+                                themeMode = mode
+                                themePrefs.edit().putString("theme_mode", mode).apply()
+                            }
+                        )
                     } else {
                         AnchorAuthGate(auth) { signedIn = true }
                     }
