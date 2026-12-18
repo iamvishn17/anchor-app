@@ -72,6 +72,7 @@ private var Line = Color(0xFFE8EAED)
 private var Green = Color(0xFF27966F)
 private var Red = Color(0xFFD94B4B)
 private var CardBg = Color.White
+private var IsDark = false
 
 class MainActivity : ComponentActivity() {
     private lateinit var taskDb: TaskDatabase
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
             val themePrefs = getSharedPreferences("anchor_ui", MODE_PRIVATE)
             var themeMode by remember { mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system") }
             val dark = themeMode == "dark" || (themeMode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
+            IsDark = dark
             Ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF17191C)
             Muted = if (dark) Color(0xFFA4AAB4) else Color(0xFF777D86)
             CanvasBg = if (dark) Color(0xFF111316) else Color(0xFFF4F5F6)
