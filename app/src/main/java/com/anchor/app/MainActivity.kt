@@ -116,8 +116,8 @@ class MainActivity : ComponentActivity() {
             val id = manifest.optString("id")
             val name = manifest.optString("name", id)
             val version = manifest.optString("version", "0.0.0")
-            require(id.matches(Regex("[a-zA-Z0-9._-]{1,80}"))) { "Invalid application ID." }
-            require(manifest.optInt("format", 0) == 1) { "Unsupported .anc package format." }
+            require(id.matches(Regex("[a-z0-9][a-z0-9-]{1,47}"))) { "Invalid application ID." }
+            require(manifest.optInt("format", 0) in 1..2) { "Unsupported .anc package format." }
 
             val declared = manifest.optJSONArray("files") ?: JSONArray()
             require(declared.length() > 0) { "The package does not declare any files." }
@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
             val packageSha = MessageDigest.getInstance("SHA-256").digest(savedPackage.readBytes())
                 .joinToString("") { "%02x".format(it) }
             val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
-            val platformList = manifest.optJSONArray("platforms") ?: JSONArray().put("windows")
+            val platformList = manifest.optJSONArray("platforms") ?: (if (id == "task-tracker") JSONArray().put("windows").put("android") else JSONArray().put("windows"))
             val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
             val registry = File(filesDir, "installed-apps.json")
             val old = if (registry.exists()) JSONArray(registry.readText()) else JSONArray()
@@ -292,8 +292,12 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 apps = loadApps(context)
                 apps.lastOrNull()?.let { installed ->
                     appScope.launch {
-                        withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.registerInstalledApp(installed, auth) }
-                        AnchorSyncScheduler.runNow(context)
+                        try {
+                            withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.registerInstalledApp(installed, auth) }
+                            AnchorSyncScheduler.runNow(context)
+                        } catch (e: Exception) {
+                            error = "Installed locally, but package sync could not be completed: ${e.message ?: "connection error"}"
+                        }
                     }
                 }
                 section = Section.APPS
