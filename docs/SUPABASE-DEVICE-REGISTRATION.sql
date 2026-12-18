@@ -14,6 +14,9 @@ begin
 end;
 $$;
 
+insert into public.profiles (id)
+select id from auth.users on conflict (id) do nothing;
+
 drop trigger if exists anchor_auth_user_profile on auth.users;
 create trigger anchor_auth_user_profile
 after insert on auth.users
@@ -83,6 +86,13 @@ before update on public.records
 for each row execute function public.anchor_validate_record_device();
 
 -- Clients read their own profile/device rows but all writes use narrow RPCs.
+drop policy if exists "own profile" on public.profiles;
+create policy "own profile" on public.profiles
+  for select to authenticated using (id = auth.uid());
+drop policy if exists "own devices" on public.devices;
+create policy "own devices" on public.devices
+  for select to authenticated using (user_id = auth.uid());
+
 revoke insert, update, delete on public.profiles, public.devices from authenticated;
 grant select on public.profiles, public.devices to authenticated;
 revoke all on function public.register_device(uuid, text, text) from public;
