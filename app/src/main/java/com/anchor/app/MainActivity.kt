@@ -233,6 +233,7 @@ private fun removeApp(context: android.content.Context, id: String) {
         for (i in 0 until old.length()) {
             val o = old.getJSONObject(i)
             if (o.optString("id") != id) next.put(o)
+            else o.optString("packagePath").takeIf { it.isNotBlank() }?.let { File(it).delete() }
         }
         f.writeText(next.toString(2))
     }
