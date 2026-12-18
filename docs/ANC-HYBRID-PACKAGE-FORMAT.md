@@ -27,7 +27,8 @@ The manifest declares each platform implementation and its entry:
   "name": "Tasks",
   "version": "1.1.0",
   "publisher": "Anchor",
-  "platforms": {
+  "platforms": ["windows", "android"],
+  "implementations": {
     "windows": { "runtime": "anchor.python.v1", "entry": "windows/app/task_tracker/plugin.py" },
     "android": { "runtime": "anchor.compose-schema.v1", "entry": "android/app.json" }
   },
