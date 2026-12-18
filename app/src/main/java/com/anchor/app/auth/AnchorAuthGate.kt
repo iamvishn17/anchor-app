@@ -24,10 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val AuthInk = Color(0xFF17191C)
-private val AuthMuted = Color(0xFF777D86)
 private val AuthAccent = Color(0xFFEF6B3A)
-private val AuthBg = Color(0xFFF4F5F6)
 
 @Composable
 fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
@@ -41,22 +38,25 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val authInk = MaterialTheme.colorScheme.onBackground
+    val authMuted = MaterialTheme.colorScheme.onSurfaceVariant
+    val authBg = MaterialTheme.colorScheme.background
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(AuthBg).padding(22.dp), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(authBg).padding(22.dp), contentAlignment = Alignment.Center) {
         val wide = maxWidth >= 600.dp
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = if (wide) 480.dp else 520.dp),
-            shape = RoundedCornerShape(28.dp), color = Color.White, shadowElevation = 5.dp
+            shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 5.dp
         ) {
             Column(Modifier.padding(if (wide) 34.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
-                Text("ANCHOR", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.5.sp, color = AuthInk)
+                Text("ANCHOR", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.5.sp, color = authInk)
                 when (page) {
                     "server" -> {
-                        Text("Connect Supabase", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AuthInk)
-                        Text("Enter your Supabase project URL and publishable key. These settings are stored securely on this device.", color = AuthMuted, fontSize = 13.sp)
+                        Text("Connect Supabase", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = authInk)
+                        Text("Enter your Supabase project URL and publishable key. These settings are stored securely on this device.", color = authMuted, fontSize = 13.sp)
                         OutlinedTextField(server, { server = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase project URL") }, placeholder = { Text("https://your-project.supabase.co") })
                         OutlinedTextField(publishableKey, { publishableKey = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Publishable key") })
-                        Text("Never enter a service_role or secret key.", color = AuthMuted, fontSize = 11.sp)
+                        Text("Never enter a service_role or secret key.", color = authMuted, fontSize = 11.sp)
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                         Button(onClick = {
                             try { auth.saveSupabaseConfig(server, publishableKey); error = null; page = "welcome" }
@@ -65,25 +65,25 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                     }
                     "welcome" -> {
                         Spacer(Modifier.height(8.dp))
-                        Text("Your life, in one place.", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = AuthInk)
-                        Text("Sign in to sync your ANCHOR apps, tasks and personal data across your devices.", color = AuthMuted, fontSize = 14.sp)
+                        Text("Your life, in one place.", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = authInk)
+                        Text("Sign in to sync your ANCHOR apps, tasks and personal data across your devices.", color = authMuted, fontSize = 14.sp)
                         Spacer(Modifier.height(8.dp))
                         Button(onClick = { page = "create"; error = null }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text("Create account") }
                         OutlinedButton(onClick = { page = "login"; error = null }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text("Log in to existing account") }
-                        TextButton(onClick = { page = "server" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Change server address", color = AuthMuted) }
+                        TextButton(onClick = { page = "server" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Change server address", color = authMuted) }
                     }
                     else -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { page = "welcome"; error = null }) { Icon(Icons.Rounded.ArrowBack, "Back") }
-                            Text(if (page == "create") "Create your account" else "Welcome back", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = AuthInk)
+                            Text(if (page == "create") "Create your account" else "Welcome back", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = authInk)
                         }
-                        Text("Use the email address linked to your ANCHOR account.", color = AuthMuted, fontSize = 13.sp)
+                        Text("Use the email address linked to your ANCHOR account.", color = authMuted, fontSize = 13.sp)
                         OutlinedTextField(email, { email = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Email address") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                         OutlinedTextField(password, { password = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Password") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                         if (page == "create") {
                             OutlinedTextField(confirmation, { confirmation = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Confirm password") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                         }
-                        Text("Password must contain at least 10 characters.", color = AuthMuted, fontSize = 11.sp)
+                        Text("Password must contain at least 10 characters.", color = authMuted, fontSize = 11.sp)
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                         Button(
                             onClick = {
@@ -108,7 +108,7 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().height(52.dp), enabled = !busy, shape = RoundedCornerShape(15.dp)
-                        ) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp) else Text(if (page == "create") "Create account" else "Log in") }
+                        ) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp) else Text(if (page == "create") "Create account" else "Log in") }
                     }
                 }
             }
