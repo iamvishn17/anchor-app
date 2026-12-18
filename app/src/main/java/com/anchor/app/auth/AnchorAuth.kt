@@ -27,6 +27,10 @@ class AnchorAuth(context: Context) {
     @Volatile private var accessToken: String? = null
 
     fun serverUrl(): String = prefs.getString("server_url", "") ?: ""
+    fun apiKey(): String = secure.getString("supabase_publishable_key", "") ?: ""
+    fun saveApiKey(value: String) { require(value.isNotBlank()) { "Enter your Supabase publishable key." }; secure.edit().putString("supabase_publishable_key", value.trim()).apply() }
+    fun isConfigured(): Boolean = serverUrl().isNotBlank() && apiKey().isNotBlank()
+    fun saveSupabaseConfig(url: String, key: String) { saveServerUrl(url); saveApiKey(key) }
     fun saveServerUrl(value: String) {
         val clean = value.trim().trimEnd('/')
         require(clean.startsWith("https://") || clean.startsWith("http://localhost") || clean.startsWith("http://10.0.2.2")) {
@@ -41,39 +45,39 @@ class AnchorAuth(context: Context) {
         prefs.edit().putString("device_id", created).apply()
         return created
     }
-    fun username(): String? = secure.getString("username", null)
+    fun username(): String? = secure.getString("email", null)
     fun accountId(): String? = secure.getString("account_id", null)
     fun hasRefreshToken(): Boolean = secure.getString("refresh_token", null) != null
     fun isSignedIn(): Boolean = hasRefreshToken()
 
-    fun register(username: String, password: String, confirmation: String): AnchorSession {
-        validateCredentials(username, password)
+    fun register(email: String, password: String, confirmation: String): AnchorSession {
+        validateCredentials(email, password)
         require(password == confirmation) { "Passwords do not match." }
-        return authenticate("/auth/register", username, password)
-    }
-    fun login(username: String, password: String): AnchorSession {
-        validateCredentials(username, password)
-        return authenticate("/auth/login", username, password)
-    }
-    private fun authenticate(path: String, username: String, password: String): AnchorSession {
-        val device = JSONObject().put("id", deviceId()).put("name", Build.MODEL ?: "Android device").put("platform", "android")
-        val body = JSONObject().put("username", username.trim()).put("password", password).put("device", device)
-        val json = request(path, body, null, setOf(200, 201))
+        val json = request("/auth/v1/signup", JSONObject().put("email", email.trim()).put("password", password), null, setOf(200, 201))
+        if (!json.has("access_token")) throw IllegalStateException("Account created. Check your email if confirmation is enabled, then sign in.")
         return acceptSession(json)
     }
+    fun login(email: String, password: String): AnchorSession {
+        validateCredentials(email, password)
+        return acceptSession(request("/auth/v1/token?grant_type=password",
+            JSONObject().put("email", email.trim()).put("password", password), null, setOf(200)))
+    }
     private fun acceptSession(json: JSONObject): AnchorSession {
-        val account = json.getString("account_id")
-        val user = json.getString("username")
-        val access = json.getString("access_token")
-        val refresh = json.getString("refresh_token")
+        val user = json.optJSONObject("user") ?: JSONObject()
+        val account = user.optString("id")
+        val email = user.optString("email")
+        val access = json.optString("access_token")
+        val refresh = json.optString("refresh_token")
+        require(account.isNotBlank() && access.isNotBlank() && refresh.isNotBlank()) { "Supabase did not return a complete session. Check email confirmation settings." }
         accessToken = access
-        secure.edit().putString("username", user).putString("account_id", account).putString("refresh_token", refresh).apply()
-        return AnchorSession(account, user, access, refresh)
+        secure.edit().putString("email", email).putString("account_id", account).putString("refresh_token", refresh)
+            .putLong("expires_at", json.optLong("expires_at", System.currentTimeMillis() / 1000L + json.optLong("expires_in", 3600L))).apply()
+        return AnchorSession(account, email, access, refresh)
     }
     @Synchronized fun refresh(): String {
         val refresh = secure.getString("refresh_token", null) ?: throw IllegalStateException("Please sign in again.")
-        val body = JSONObject().put("refresh_token", refresh).put("device_id", deviceId())
-        val json = request("/auth/refresh", body, null, setOf(200))
+        val body = JSONObject().put("refresh_token", refresh)
+        val json = request("/auth/v1/token?grant_type=refresh_token", body, null, setOf(200))
         val access = json.getString("access_token")
         val rotated = json.getString("refresh_token")
         accessToken = access
@@ -88,7 +92,7 @@ class AnchorAuth(context: Context) {
     fun revokeAndClear() {
         try {
             val currentToken = token()
-            request("/auth/logout", JSONObject().put("device_id", deviceId()), currentToken, setOf(204))
+            request("/auth/v1/logout", null, currentToken, setOf(200, 204))
         } catch (_: Exception) { }
         clearSession()
     }
@@ -97,26 +101,31 @@ class AnchorAuth(context: Context) {
     fun request(path: String, body: JSONObject? = null, bearer: String? = null, accepted: Set<Int> = setOf(200)): JSONObject {
         val base = serverUrl()
         require(base.isNotBlank()) { "Set your ANCHOR server address first." }
-        val builder = Request.Builder().url(base + "/v1" + path)
+        val key = apiKey()
+        require(key.isNotBlank()) { "Enter your Supabase publishable key first." }
+        val builder = Request.Builder().url(base + path)
             .header("Accept", "application/json")
+            .header("apikey", key)
+            .header("Authorization", "Bearer ${bearer ?: key}")
         if (body != null) builder.post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-        if (bearer != null) builder.header("Authorization", "Bearer $bearer")
+        else if (path.endsWith("/logout")) builder.post(ByteArray(0).toRequestBody(null))
         http.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val parsed = if (text.isBlank()) JSONObject() else JSONObject(text)
             if (response.code !in accepted) {
-                val error = parsed.optJSONObject("error")
-                val code = error?.optString("code").orEmpty()
-                val message = error?.optString("message").orEmpty().ifBlank { "Server returned HTTP ${response.code}." }
-                if (code == "session_revoked") clearSession()
+                val code = parsed.optString("code")
+                val message = parsed.optString("msg").ifBlank { parsed.optString("message").ifBlank {
+                    parsed.optString("error_description").ifBlank { parsed.optString("error").ifBlank { "Supabase returned HTTP ${response.code}." } }
+                } }
+                if (response.code == 401 && path.startsWith("/auth/v1/token")) clearSession()
                 throw AnchorApiException(response.code, code, message)
             }
             return parsed
         }
     }
     private fun validateCredentials(username: String, password: String) {
-        require(username.matches(Regex("[A-Za-z0-9_]{3,32}"))) { "Username must be 3–32 characters: letters, numbers or underscores." }
-        require(password.length >= 10) { "Password must contain at least 10 characters." }
+        require(android.util.Patterns.EMAIL_ADDRESS.matcher(username.trim()).matches()) { "Enter a valid email address." }
+        require(password.length >= 10 { "Password must contain at least 10 characters." }
     }
 }
 
