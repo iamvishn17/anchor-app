@@ -29,6 +29,7 @@ class AnchorAuth(context: Context) {
     )
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
     @Volatile private var accessToken: String? = null
+    @Volatile private var accountChanged = false
 
     fun serverUrl(): String = prefs.getString("supabase_url", DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
     fun apiKey(): String = secure.getString("supabase_publishable_key", DEFAULT_PUBLISHABLE_KEY) ?: DEFAULT_PUBLISHABLE_KEY
@@ -55,6 +56,7 @@ class AnchorAuth(context: Context) {
     fun accountId(): String? = secure.getString("account_id", null)
     fun hasRefreshToken(): Boolean = secure.getString("refresh_token", null) != null
     fun isSignedIn(): Boolean = hasRefreshToken()
+    fun consumeAccountChanged(): Boolean { val changed = accountChanged; accountChanged = false; return changed }
 
     fun register(email: String, password: String, confirmation: String): AnchorSession {
         validateCredentials(email, password)
@@ -75,6 +77,9 @@ class AnchorAuth(context: Context) {
         val access = json.optString("access_token")
         val refresh = json.optString("refresh_token")
         require(account.isNotBlank() && access.isNotBlank() && refresh.isNotBlank()) { "Supabase did not return a complete session. Check email confirmation settings." }
+        val previousAccount = prefs.getString("last_account_id", null)
+        accountChanged = previousAccount != null && previousAccount != account
+        prefs.edit().putString("last_account_id", account).apply()
         accessToken = access
         secure.edit().putString("email", email).putString("account_id", account).putString("refresh_token", refresh)
             .putLong("expires_at", json.optLong("expires_at", System.currentTimeMillis() / 1000L + json.optLong("expires_in", 3600L))).apply()
@@ -127,6 +132,7 @@ class AnchorAuth(context: Context) {
         clearSession()
     }
     fun clearSession() {
+        accountId()?.let { prefs.edit().putString("last_account_id", it).apply() }
         accessToken = null
         secure.edit().remove("email").remove("account_id").remove("refresh_token")
             .remove("expires_at").apply()
