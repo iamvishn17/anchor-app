@@ -120,7 +120,12 @@ class AnchorAuth(context: Context) {
             .post(bytes.toRequestBody("application/octet-stream".toMediaType()))
             .build()
         http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful && response.code != 409) throw AnchorApiException(response.code, "storage_upload", "Could not upload the .anc package to Supabase Storage (HTTP ${response.code}).")
+            val body = response.body?.string().orEmpty()
+            val alreadyStored = response.code == 409 || (response.code == 400 &&
+                (body.contains("exist", ignoreCase = true) || body.contains("duplicate", ignoreCase = true)))
+            if (!response.isSuccessful && !alreadyStored) {
+                throw AnchorApiException(response.code, "storage_upload", "Could not upload the .anc package to Supabase Storage (HTTP ${response.code}).")
+            }
         }
     }
     fun logoutLocal() = clearSession()
