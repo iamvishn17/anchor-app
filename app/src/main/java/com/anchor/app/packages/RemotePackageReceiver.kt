@@ -83,10 +83,8 @@ class RemotePackageReceiver(
             "Package path is outside this account's private Storage folder."
         }
 
-        val installed = registry().optArray()
-        val existing = installed?.let { a ->
-            (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("id") == appId }
-        }
+        val installed = if (registryFile().exists()) JSONArray(registryFile().readText()) else JSONArray()
+        val existing = (0 until installed.length()).map { installed.getJSONObject(it) }.firstOrNull { it.optString("id") == appId }
         if (existing != null && existing.optString("sha256") == expected && existing.optBoolean("androidSupport")) return
         if (pending().any { it.appId == appId && it.sha256 == expected }) return
 
@@ -226,7 +224,6 @@ class RemotePackageReceiver(
         .put("sha256", sha256).put("storage_path", storagePath).put("signer", signer)
         .put("local_file", localFile).put("reason", reason)
 
-    private fun registry() = if (registryFile().exists()) JSONObject().put("apps", JSONArray(registryFile().readText())) else JSONObject()
     private fun registryFile() = File(context.filesDir, "installed-apps.json")
     private fun pendingFile() = File(context.filesDir, "pending-remote-apps.json")
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
