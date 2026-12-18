@@ -2,7 +2,6 @@ package com.anchor.app.data.sync
 
 import android.content.Context
 import androidx.work.*
-import com.anchor.app.auth.AnchorApiException
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.data.local.*
 import kotlinx.coroutines.sync.Mutex
@@ -12,11 +11,15 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class AnchorSyncEngine(private val context: Context, private val auth: AnchorAuth, private val dao: AnchorDao) {
-    companion object { private val mutex = Mutex() }
+    companion object {
+        private val mutex = Mutex()
+        private const val ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+    }
 
     suspend fun sync() = mutex.withLock {
-        val accountId = auth.accountId() ?: return@withLock
-        var state = dao.syncState(accountId) ?: SyncStateEntity(accountId, auth.deviceId())
+        val account = auth.accountId() ?: return@withLock
+        auth.registerDevice()
+        var state = dao.syncState(account) ?: SyncStateEntity(account, auth.deviceId())
         dao.resetSending()
         if (!state.snapshotDone) {
             dao.clearSyncedRecords()
@@ -27,27 +30,28 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
     }
 
     private suspend fun snapshot(initial: SyncStateEntity): SyncStateEntity {
-        var cursor: String? = null
-        var snapshotSeq = 0L
-        do {
-            val path = "/sync/snapshot?limit=500" + (cursor?.let { "&cursor=$it" } ?: "")
-            val response = authenticated(path)
-            snapshotSeq = response.optLong("snapshot_seq", snapshotSeq)
-            val records = response.optJSONArray("records") ?: JSONArray()
-            for (i in 0 until records.length()) {
-                val item = records.getJSONObject(i)
-                val app = item.getString("app_id")
-                val type = item.getString("record_type")
-                val id = item.getString("id")
-                val existing = dao.record(app, type, id)
-                if (existing?.syncState == "pending" || existing?.syncState == "failed") continue
-                dao.putRecord(item.toLocalRecord())
+        var app = ""
+        var type = ""
+        var id = ZERO_UUID
+        var seq = 0L
+        while (true) {
+            val result = auth.rpc("sync_snapshot", JSONObject().put("p_limit", 500)
+                .put("p_app", app).put("p_type", type).put("p_id", id))
+            seq = result.optLong("snapshot_seq", seq)
+            val rows = result.optJSONArray("records") ?: JSONArray()
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val old = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
+                if (old?.syncState != "pending" && old?.syncState != "failed") dao.putRecord(row.toRecord())
             }
-            cursor = response.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
-        } while (cursor != null)
-        val done = initial.copy(lastSeq = snapshotSeq, snapshotSeq = snapshotSeq, snapshotDone = true, lastError = null)
-        dao.putSyncState(done)
-        return done
+            val next = result.optString("next_app")
+            if (next.isBlank() || next == "null") break
+            app = next
+            type = result.optString("next_type")
+            id = result.optString("next_id")
+        }
+        return initial.copy(lastSeq = seq, snapshotSeq = seq, snapshotDone = true,
+            lastSuccessAt = System.currentTimeMillis(), lastError = null).also { dao.putSyncState(it) }
     }
 
     private suspend fun push() {
@@ -57,15 +61,14 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             val payload = JSONArray()
             ops.forEach { op ->
                 dao.updateOutbox(op.opId, "sending", op.attempts, op.nextAttemptAt, null)
-                val item = JSONObject()
-                    .put("op_id", op.opId).put("action", op.action)
+                val item = JSONObject().put("op_id", op.opId).put("action", op.action)
                     .put("app_id", op.appId).put("record_type", op.recordType)
                     .put("id", op.recordId).put("updated_at", op.updatedAt)
                 if (op.action == "upsert") item.put("payload", JSONObject(op.payloadJson ?: "{}"))
                 payload.put(item)
             }
             val response = try {
-                authenticated("/sync/push", JSONObject().put("device_id", auth.deviceId()).put("ops", payload))
+                auth.rpc("sync_push", JSONObject().put("p_device", auth.deviceId()).put("p_ops", payload))
             } catch (e: Exception) {
                 ops.forEach { op ->
                     val attempts = op.attempts + 1
@@ -76,20 +79,20 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             }
             val results = response.optJSONArray("results") ?: JSONArray()
             for (i in 0 until results.length()) {
-                val result = results.getJSONObject(i)
-                val op = ops.firstOrNull { it.opId == result.optString("op_id") } ?: continue
-                when (result.optString("status")) {
+                val item = results.getJSONObject(i)
+                val op = ops.firstOrNull { it.opId == item.optString("op_id") } ?: continue
+                when (item.optString("status")) {
                     "applied", "duplicate" -> {
                         dao.deleteOutbox(op.opId)
-                        dao.markSynced(op.appId, op.recordType, op.recordId, result.optLong("version"), result.optLong("server_seq"))
+                        dao.markSynced(op.appId, op.recordType, op.recordId, item.optLong("version"), item.optLong("server_seq"))
                     }
                     "superseded" -> {
-                        val record = result.optJSONObject("record")
-                        if (record != null) dao.putRecord(record.toLocalRecord())
+                        item.optJSONObject("record")?.let { dao.putRecord(it.toRecord()) }
                         dao.deleteOutbox(op.opId)
                     }
                     "rejected" -> {
-                        val message = result.optJSONObject("error")?.optString("message") ?: "This change was rejected."
+                        val message = item.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                            ?: "This change was rejected by Supabase."
                         dao.updateOutbox(op.opId, "failed", op.attempts, 0, message)
                         dao.markFailed(op.appId, op.recordType, op.recordId, message)
                     }
@@ -102,82 +105,48 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
     private suspend fun pull(initial: SyncStateEntity) {
         var state = dao.syncState(initial.accountId) ?: initial
         while (true) {
-            val response = try {
-                authenticated("/sync/changes?since=${state.lastSeq}&limit=500")
-            } catch (e: AnchorApiException) {
-                if (e.status == 410 || e.code == "cursor_expired") {
-                    dao.putSyncState(state.copy(snapshotDone = false, lastSeq = 0))
-                    snapshot(state.copy(snapshotDone = false, lastSeq = 0))
-                    return
-                }
-                throw e
-            }
-            val changes = response.optJSONArray("changes") ?: JSONArray()
+            val result = auth.rpc("sync_changes", JSONObject().put("p_since", state.lastSeq).put("p_limit", 500))
+            val changes = result.optJSONArray("changes") ?: JSONArray()
             for (i in 0 until changes.length()) {
-                val item = changes.getJSONObject(i)
-                val app = item.getString("app_id")
-                val type = item.getString("record_type")
-                val id = item.getString("id")
-                val local = dao.record(app, type, id)
-                if (local?.syncState == "pending" || local?.syncState == "failed") continue
-                dao.putRecord(item.toLocalRecord())
+                val row = changes.getJSONObject(i)
+                val local = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
+                if (local?.syncState != "pending" && local?.syncState != "failed") dao.putRecord(row.toRecord())
             }
-            state = state.copy(
-                lastSeq = response.optLong("next_since", state.lastSeq),
-                lastSuccessAt = System.currentTimeMillis(),
-                lastError = null
-            )
+            state = state.copy(lastSeq = result.optLong("next_since", state.lastSeq),
+                lastSuccessAt = System.currentTimeMillis(), lastError = null)
             dao.putSyncState(state)
-            if (!response.optBoolean("has_more", false)) break
+            if (!result.optBoolean("has_more", false)) break
         }
     }
 
-    private fun JSONObject.toLocalRecord(): RecordEntity = RecordEntity(
-        appId = getString("app_id"),
-        recordType = getString("record_type"),
-        id = getString("id"),
-        payloadJson = optJSONObject("payload")?.toString() ?: "{}",
-        updatedAt = optLong("updated_at"),
-        version = optLong("version"),
-        serverSeq = optLong("server_seq"),
-        deleted = optBoolean("deleted", false),
-        syncState = "synced"
+    private fun JSONObject.toRecord() = RecordEntity(
+        appId = getString("app_id"), recordType = getString("record_type"), id = getString("id"),
+        payloadJson = optJSONObject("payload")?.toString() ?: "{}", updatedAt = optLong("updated_at"),
+        version = optLong("version"), serverSeq = optLong("server_seq"),
+        deleted = optBoolean("deleted", false), syncState = "synced"
     )
-
-    private fun authenticated(path: String, body: JSONObject? = null): JSONObject {
-        val token = auth.token()
-        return try {
-            auth.request(path, body, token)
-        } catch (e: AnchorApiException) {
-            if (e.status != 401 || e.code != "token_expired") throw e
-            auth.request(path, body, auth.refresh())
-        }
-    }
 }
 
 class AnchorSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        return try {
-            val auth = AnchorAuth(applicationContext)
-            if (!auth.isSignedIn()) return Result.success()
+    override suspend fun doWork(): Result = try {
+        val auth = AnchorAuth(applicationContext)
+        if (!auth.isSignedIn()) Result.success() else {
             AnchorSyncEngine(applicationContext, auth, AnchorDatabase.get(applicationContext).dao()).sync()
             Result.success()
-        } catch (_: Exception) {
-            Result.retry()
         }
-    }
+    } catch (_: Exception) { Result.retry() }
 }
 
 object AnchorSyncScheduler {
     fun schedule(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        val periodic = PeriodicWorkRequestBuilder<AnchorSyncWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(constraints).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork("anchor-periodic-sync", ExistingPeriodicWorkPolicy.KEEP, periodic)
+        val work = PeriodicWorkRequestBuilder<AnchorSyncWorker>(15, TimeUnit.MINUTES).setConstraints(constraints).build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("anchor-periodic-sync", ExistingPeriodicWorkPolicy.KEEP, work)
     }
     fun runNow(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        val request = OneTimeWorkRequestBuilder<AnchorSyncWorker>().setConstraints(constraints).setInitialDelay(2, TimeUnit.SECONDS).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("anchor-sync-now", ExistingWorkPolicy.REPLACE, request)
+        val work = OneTimeWorkRequestBuilder<AnchorSyncWorker>().setConstraints(constraints)
+            .setInitialDelay(2, TimeUnit.SECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("anchor-sync-now", ExistingWorkPolicy.REPLACE, work)
     }
 }
