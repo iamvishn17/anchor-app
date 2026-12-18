@@ -687,7 +687,7 @@ private fun PerformanceCard(modifier: Modifier = Modifier) {
                     val labels = listOf("Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed")
                     labels.forEachIndexed { i, _ ->
                         val x = size.width * i / 6f
-                        drawCircle(Color(0xFFE5E7EA), 3.dp.toPx(), Offset(x, size.height))
+                        drawCircle(if (IsDark) Color(0xFF343B44) else Color(0xFFE5E7EA), 3.dp.toPx(), Offset(x, size.height))
                     }
                 }
                 Text("No activity recorded for this period yet", color = Muted, fontSize = 12.sp)
@@ -708,7 +708,7 @@ private fun ProductivityCard(modifier: Modifier = Modifier) {
                     val top = (size.height - diameter / 2f) / 2f
                     val rect = androidx.compose.ui.geometry.Rect((size.width-diameter)/2f, top, (size.width+diameter)/2f, top+diameter)
                     for (i in 0 until 36) {
-                        drawArc(Color(0xFFF0F1F2), 180f + i * 5f, 3f, false, rect.topLeft, Size(rect.width, rect.height), style = Stroke(stroke, cap = StrokeCap.Butt))
+                        drawArc(if (IsDark) Color(0xFF343B44) else Color(0xFFF0F1F2), 180f + i * 5f, 3f, false, rect.topLeft, Size(rect.width, rect.height), style = Stroke(stroke, cap = StrokeCap.Butt))
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -770,7 +770,7 @@ private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () 
                     apps.forEachIndexed { index, app ->
                         if (index > 0) HorizontalDivider(color = Line)
                         Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFF0E9)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(if (IsDark) Color(0xFF3A2922) else Color(0xFFFFF0E9)), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Extension, null, tint = Accent)
                             }
                             Spacer(Modifier.width(12.dp))
@@ -818,7 +818,7 @@ private fun ServicesScreen(apps: List<InstalledApp>, tablet: Boolean) {
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFE8F5EF)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (IsDark) Color(0xFF1D352C) else Color(0xFFE8F5EF)), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.CheckCircle, null, tint = Green)
                         }
                         Spacer(Modifier.width(12.dp))
