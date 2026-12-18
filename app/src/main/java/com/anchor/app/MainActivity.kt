@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
             val version = manifest.optString("version", "0.0.0")
             require(id.matches(Regex("[a-z0-9][a-z0-9-]{1,47}"))) { "Invalid application ID." }
             require(manifest.optInt("format", 0) in 1..2) { "Unsupported .anc package format." }
+            require(temp.length() <= 50L * 1024 * 1024) { "This package exceeds the 50 MB Supabase package limit." }
 
             val declared = manifest.optJSONArray("files") ?: JSONArray()
             require(declared.length() > 0) { "The package does not declare any files." }
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 require(total <= 100L * 1024 * 1024) { "Unpacked package exceeds 100 MB." }
                 val bytes = zip.getInputStream(entry).use { it.readBytes() }
                 val expected = item.optString("sha256")
+                if (manifest.optInt("format") == 2) require(expected.matches(Regex("[0-9a-fA-F]{64}"))) { "Missing checksum for $path." }
                 if (expected.isNotBlank()) {
                     val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
                     require(actual.equals(expected, ignoreCase = true)) { "Checksum failed for $path." }
@@ -157,7 +159,7 @@ class MainActivity : ComponentActivity() {
             val packageSha = MessageDigest.getInstance("SHA-256").digest(savedPackage.readBytes())
                 .joinToString("") { "%02x".format(it) }
             val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
-            val platformList = manifest.optJSONArray("platforms") ?: (if (id == "task-tracker") JSONArray().put("windows").put("android") else JSONArray().put("windows"))
+            val platformList = manifest.optJSONArray("platforms") ?: JSONArray().put("windows")
             val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
             val declaresAndroid = (0 until platformList.length()).any { platformList.optString(it) == "android" }
             val androidSupported = if (declaresAndroid && androidImplementation != null) {
