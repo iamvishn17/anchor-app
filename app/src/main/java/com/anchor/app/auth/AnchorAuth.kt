@@ -81,14 +81,26 @@ class AnchorAuth(context: Context) {
         val access = json.getString("access_token")
         val rotated = json.getString("refresh_token")
         accessToken = access
-        secure.edit().putString("refresh_token", rotated).apply()
+        val expiry = json.optLong("expires_at", System.currentTimeMillis() / 1000L + json.optLong("expires_in", 3600L))
+        secure.edit().putString("refresh_token", rotated).putLong("expires_at", expiry).apply()
         return access
     }
-    fun token(): String = accessToken ?: refresh()
-    fun logoutLocal() {
-        accessToken = null
-        secure.edit().clear().apply()
+    @Synchronized fun token(): String {
+        val expiry = secure.getLong("expires_at", 0L)
+        val current = accessToken
+        return if (current != null && System.currentTimeMillis() / 1000L < expiry - 60L) current else refresh()
     }
+    fun rpc(name: String, args: JSONObject): JSONObject {
+        require(name.matches(Regex("[a-z_]{2,48}"))) { "Invalid Supabase RPC name." }
+        val path = "/rest/v1/rpc/$name"
+        return try { request(path, args, token()) }
+        catch (e: AnchorApiException) { if (e.status != 401) throw e else request(path, args, refresh()) }
+    }
+    fun registerDevice() {
+        rpc("register_device", JSONObject().put("p_device", deviceId())
+            .put("p_name", Build.MODEL?.take(100) ?: "Android device").put("p_platform", "android"))
+    }
+    fun logoutLocal() = clearSession()
     fun revokeAndClear() {
         try {
             val currentToken = token()
@@ -96,7 +108,11 @@ class AnchorAuth(context: Context) {
         } catch (_: Exception) { }
         clearSession()
     }
-    fun clearSession() = logoutLocal()
+    fun clearSession() {
+        accessToken = null
+        secure.edit().remove("email").remove("account_id").remove("refresh_token")
+            .remove("expires_at").apply()
+    }
 
     fun request(path: String, body: JSONObject? = null, bearer: String? = null, accepted: Set<Int> = setOf(200)): JSONObject {
         val base = serverUrl()
@@ -125,7 +141,7 @@ class AnchorAuth(context: Context) {
     }
     private fun validateCredentials(username: String, password: String) {
         require(android.util.Patterns.EMAIL_ADDRESS.matcher(username.trim()).matches()) { "Enter a valid email address." }
-        require(password.length >= 10 { "Password must contain at least 10 characters." }
+        require(password.length >= 10) { "Password must contain at least 10 characters." }
     }
 }
 
