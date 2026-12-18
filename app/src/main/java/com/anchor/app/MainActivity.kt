@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
                 val path = item.getString("path")
                 require(declaredPaths.add(path)) { "The package lists $path more than once." }
                 require(!path.startsWith("/") && !path.split("/").contains("..") && !path.contains('\\') && !path.contains(':')) { "Unsafe package path: $path" }
+                val extension = path.substringAfterLast('.', "").lowercase()
+                require(extension in setOf("py", "json", "txt", "md", "qss", "png", "svg")) { "Unsupported package file type: $path" }
                 if (manifest.optInt("format") == 2) {
                     require(path.startsWith("windows/app/") || path.startsWith("android/")) { "Invalid format-2 package path: $path" }
                 } else {
