@@ -29,9 +29,10 @@ private val AuthBg = Color(0xFFF4F5F6)
 
 @Composable
 fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
-    var page by remember { mutableStateOf(if (auth.serverUrl().isBlank()) "server" else "welcome") }
+    var page by remember { mutableStateOf(if (!auth.isConfigured()) "server" else "welcome") }
     var server by remember { mutableStateOf(auth.serverUrl()) }
-    var username by remember { mutableStateOf("") }
+    var publishableKey by remember { mutableStateOf(auth.apiKey()) }
+    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -48,12 +49,14 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                 Text("ANCHOR", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.5.sp, color = AuthInk)
                 when (page) {
                     "server" -> {
-                        Text("Connect your server", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AuthInk)
-                        Text("Enter the HTTPS address of your ANCHOR server. You can change this later in Settings.", color = AuthMuted, fontSize = 13.sp)
-                        OutlinedTextField(server, { server = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Server address") }, placeholder = { Text("https://your-server.example") })
+                        Text("Connect Supabase", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AuthInk)
+                        Text("Enter your Supabase project URL and publishable key. These settings are stored securely on this device.", color = AuthMuted, fontSize = 13.sp)
+                        OutlinedTextField(server, { server = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase project URL") }, placeholder = { Text("https://your-project.supabase.co") })
+                        OutlinedTextField(publishableKey, { publishableKey = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Publishable key") })
+                        Text("Never enter a service_role or secret key.", color = AuthMuted, fontSize = 11.sp)
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                         Button(onClick = {
-                            try { auth.saveServerUrl(server); error = null; page = "welcome" }
+                            try { auth.saveSupabaseConfig(server, publishableKey); error = null; page = "welcome" }
                             catch (e: Exception) { error = e.message }
                         }, modifier = Modifier.fillMaxWidth(), enabled = !busy, shape = RoundedCornerShape(14.dp)) { Text("Continue") }
                     }
@@ -71,8 +74,8 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                             IconButton(onClick = { page = "welcome"; error = null }) { Icon(Icons.Rounded.ArrowBack, "Back") }
                             Text(if (page == "create") "Create your account" else "Welcome back", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = AuthInk)
                         }
-                        Text("No email address required. Your username is your identity.", color = AuthMuted, fontSize = 13.sp)
-                        OutlinedTextField(username, { username = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Username") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, supportingText = { Text("3–32 characters · letters, numbers and underscores") })
+                        Text("Use the email address linked to your ANCHOR account.", color = AuthMuted, fontSize = 13.sp)
+                        OutlinedTextField(email, { email = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Email address") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                         OutlinedTextField(password, { password = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Password") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                         if (page == "create") {
                             OutlinedTextField(confirmation, { confirmation = it; error = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Confirm password") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
@@ -85,8 +88,8 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                                 scope.launch {
                                     try {
                                         withContext(Dispatchers.IO) {
-                                            if (page == "create") auth.register(username, password, confirmation)
-                                            else auth.login(username, password)
+                                            if (page == "create") auth.register(email, password, confirmation)
+                                            else auth.login(email, password)
                                         }
                                         onAuthenticated()
                                     } catch (e: Exception) { error = e.message ?: "Could not connect to the server." }
