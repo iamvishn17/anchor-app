@@ -286,9 +286,13 @@ class TaskDatabase(context: android.content.Context) {
             payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""))
     }
     suspend fun add(title: String, due: String, priority: Int) {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty()) { "Task title is required." }
+        require(cleanTitle.length <= 200) { "Task title must be 200 characters or fewer." }
+        require(due.isBlank() || due.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) { "Due date must use YYYY-MM-DD." }
         val id = java.util.UUID.randomUUID().toString().lowercase()
         val now = System.currentTimeMillis()
-        val payload = JSONObject().put("title", title).put("notes", "").put("priority", priority)
+        val payload = JSONObject().put("title", cleanTitle).put("notes", "").put("priority", priority.coerceIn(0, 2))
             .put("status", "todo").put("due", if (due.isBlank()) JSONObject.NULL else due).put("finished_at", JSONObject.NULL).put("created_at", java.time.Instant.now().toString())
         dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
     }
@@ -418,12 +422,14 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                         apps, tablet, pendingRemoteApps,
                         onInstall = { picker.launch(arrayOf("*/*")) },
                         onApproveRemote = { app ->
-                            try {
-                                packageReceiver.approve(app.appId)
-                                apps = loadApps(context)
-                                pendingRemoteApps = packageReceiver.pending()
-                                notice = app.name + " installed."
-                            } catch (e: Exception) { error = e.message ?: "Could not install this app." }
+                            appScope.launch {
+                                try {
+                                    withContext(kotlinx.coroutines.Dispatchers.IO) { packageReceiver.approve(app.appId) }
+                                    apps = loadApps(context)
+                                    pendingRemoteApps = packageReceiver.pending()
+                                    notice = app.name + " installed."
+                                } catch (e: Exception) { error = e.message ?: "Could not install this app." }
+                            }
                         },
                         onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
                         onRemove = { app ->
