@@ -15,6 +15,10 @@ import java.util.concurrent.TimeUnit
 data class AnchorSession(val accountId: String, val username: String, val accessToken: String, val refreshToken: String)
 
 class AnchorAuth(context: Context) {
+    companion object {
+        private const val DEFAULT_SUPABASE_URL = "https://mpjcrlhvhrrfaghvirns.supabase.co"
+        private const val DEFAULT_PUBLISHABLE_KEY = "sb_publishable_Jm_k3ZXrVlqeexSr4xi0aA_5hq2Siao"
+    }
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE)
     private val secure = EncryptedSharedPreferences.create(
@@ -26,8 +30,8 @@ class AnchorAuth(context: Context) {
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
     @Volatile private var accessToken: String? = null
 
-    fun serverUrl(): String = prefs.getString("server_url", "") ?: ""
-    fun apiKey(): String = secure.getString("supabase_publishable_key", "") ?: ""
+    fun serverUrl(): String = prefs.getString("server_url", DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
+    fun apiKey(): String = secure.getString("supabase_publishable_key", DEFAULT_PUBLISHABLE_KEY) ?: DEFAULT_PUBLISHABLE_KEY
     fun saveApiKey(value: String) { require(value.isNotBlank()) { "Enter your Supabase publishable key." }; secure.edit().putString("supabase_publishable_key", value.trim()).apply() }
     fun isConfigured(): Boolean = serverUrl().isNotBlank() && apiKey().isNotBlank()
     fun saveSupabaseConfig(url: String, key: String) { saveServerUrl(url); saveApiKey(key) }
