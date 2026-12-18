@@ -83,6 +83,12 @@ interface AnchorDao {
     @Query("SELECT * FROM sync_state WHERE account_id=:accountId LIMIT 1")
     suspend fun syncState(accountId: String): SyncStateEntity?
 
+    @Query("SELECT account_id FROM sync_state ORDER BY COALESCE(last_success_at, 0) DESC LIMIT 1")
+    suspend fun lastAccountId(): String?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM records) OR EXISTS(SELECT 1 FROM outbox)")
+    suspend fun hasLocalData(): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putSyncState(state: SyncStateEntity)
 
