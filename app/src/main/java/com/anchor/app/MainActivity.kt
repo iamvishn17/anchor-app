@@ -122,11 +122,18 @@ class MainActivity : ComponentActivity() {
 
             val declared = manifest.optJSONArray("files") ?: JSONArray()
             require(declared.length() > 0) { "The package does not declare any files." }
+            val declaredPaths = mutableSetOf<String>()
             var total = 0L
             for (i in 0 until declared.length()) {
                 val item = declared.getJSONObject(i)
                 val path = item.getString("path")
-                require(!path.startsWith("/") && !path.split("/").contains("..")) { "Unsafe package path: $path" }
+                require(declaredPaths.add(path)) { "The package lists $path more than once." }
+                require(!path.startsWith("/") && !path.split("/").contains("..") && !path.contains('\\') && !path.contains(':')) { "Unsafe package path: $path" }
+                if (manifest.optInt("format") == 2) {
+                    require(path.startsWith("windows/app/") || path.startsWith("android/")) { "Invalid format-2 package path: $path" }
+                } else {
+                    require(path.startsWith("app/")) { "Legacy packages may only contain app/ files." }
+                }
                 val entry = zip.getEntry("files/$path") ?: zip.getEntry(path)
                     ?: throw IllegalArgumentException("Package file missing: $path")
                 total += entry.size
@@ -164,6 +171,7 @@ class MainActivity : ComponentActivity() {
             val declaresAndroid = (0 until platformList.length()).any { platformList.optString(it) == "android" }
             val androidSupported = if (declaresAndroid && androidImplementation != null) {
                 val androidEntryPath = androidImplementation.optString("entry")
+                require(androidEntryPath in declaredPaths) { "The Android entry is not covered by the package checksum list." }
                 require(androidImplementation.optString("runtime") == "anchor.compose-schema.v1" &&
                     androidEntryPath.startsWith("android/") && androidEntryPath.endsWith(".json")) {
                     "This package declares an unsupported Android runtime."
