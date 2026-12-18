@@ -30,7 +30,7 @@ class AnchorAuth(context: Context) {
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
     @Volatile private var accessToken: String? = null
 
-    fun serverUrl(): String = prefs.getString("server_url", DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
+    fun serverUrl(): String = prefs.getString("supabase_url", DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
     fun apiKey(): String = secure.getString("supabase_publishable_key", DEFAULT_PUBLISHABLE_KEY) ?: DEFAULT_PUBLISHABLE_KEY
     fun saveApiKey(value: String) { require(value.isNotBlank()) { "Enter your Supabase publishable key." }; secure.edit().putString("supabase_publishable_key", value.trim()).apply() }
     fun isConfigured(): Boolean = serverUrl().isNotBlank() && apiKey().isNotBlank()
@@ -40,7 +40,7 @@ class AnchorAuth(context: Context) {
         require(clean.startsWith("https://") || clean.startsWith("http://localhost") || clean.startsWith("http://10.0.2.2")) {
             "Use an HTTPS server address. HTTP is allowed only for local testing."
         }
-        prefs.edit().putString("server_url", clean).apply()
+        prefs.edit().putString("supabase_url", clean).apply()
     }
     fun deviceId(): String {
         val account = accountId() ?: "unbound"
