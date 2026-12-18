@@ -824,10 +824,11 @@ private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, pendingRemoteA
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(app.name, fontWeight = FontWeight.SemiBold)
-                                Text("v${app.version} · ${app.installStatus.ifBlank { if (app.androidSupport) "Android ready" else "Android implementation needed" }}", color = Muted, fontSize = 11.sp)
+                                Text("v${app.version} · ${app.installStatus.ifBlank { if (app.androidSupport) "Android ready" else "Not on Android yet" }}", color = Muted, fontSize = 11.sp)
                                 if (app.description.isNotBlank()) Text(app.description, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            TextButton(onClick = { onOpen(app) }) { Text("Open") }
+                            if (app.androidSupport) TextButton(onClick = { onOpen(app) }) { Text("Open") }
+                            else Text("Not available", color = Muted, fontSize = 11.sp)
                             IconButton(onClick = { onRemove(app) }) { Icon(Icons.Rounded.DeleteOutline, "Uninstall", tint = Muted) }
                         }
                     }
