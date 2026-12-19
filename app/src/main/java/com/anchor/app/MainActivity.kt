@@ -387,10 +387,12 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     BoxWithConstraints(Modifier.fillMaxSize().background(CanvasBg)) {
         val tablet = maxWidth >= 760.dp
         Column(Modifier.fillMaxSize()) {
-            if (tablet) {
-                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
-            } else {
-                PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+            if (selectedApp == null) {
+                if (tablet) {
+                    TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+                } else {
+                    PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+                }
             }
             AnimatedContent(
                 targetState = section to selectedApp,
@@ -405,12 +407,26 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 label = "anchor-page-transition"
             ) { (activeSection, activeApp) ->
                 when {
-                    activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
+                    activeApp != null -> {
+                        val opened = apps.firstOrNull { it.id == activeApp }
+                        if (opened == null) {
+                            AppUnavailableScreen("This application is no longer installed.", tablet, onBack = { selectedApp = null })
+                        } else if (opened.id == "task-tracker" && opened.androidSupport) {
+                            TasksScreen(taskDb, taskVersion, tablet,
+                                onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) },
+                                onBack = { selectedApp = null })
+                        } else {
+                            AppUnavailableScreen(
+                                if (opened.androidSupport) "This app's Android workspace is not registered in this build yet."
+                                else "This app has no Android implementation yet.",
+                                tablet, appName = opened.name, onBack = { selectedApp = null })
+                        }
+                    }
                     activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet, pendingCount, failedCount)
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet,
                         onInstall = { picker.launch(arrayOf("*/*")) },
-                        onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
+                        onOpen = { app -> selectedApp = app.id },
                         onRemove = { app ->
                             removeApp(context, app.id)
                             apps = loadApps(context)
@@ -422,7 +438,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 }
             }
         }
-        if (!tablet) {
+        if (!tablet && selectedApp == null) {
             PhoneFloatingControls(
                 section = section,
                 onSelect = { section = it; selectedApp = null },
@@ -737,66 +753,136 @@ private fun MiniMetric(title: String, value: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () -> Unit, onOpen: (InstalledApp) -> Unit, onRemove: (InstalledApp) -> Unit) {
+private fun AppsScreen(
+    apps: List<InstalledApp>,
+    tablet: Boolean,
+    onInstall: () -> Unit,
+    onOpen: (InstalledApp) -> Unit,
+    onRemove: (InstalledApp) -> Unit
+) {
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    val columns = if (tablet) 5 else 3
     PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Applications", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text("Extend ANCHOR with installable .anc applications.", color = Muted, fontSize = 13.sp)
+                Text("Apps", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text("Your installed ANCHOR applications.", color = Muted, fontSize = 13.sp)
             }
-            Button(onClick = onInstall, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-                Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(if (tablet) "Install .anc" else "Install")
+            Button(onClick = onInstall, shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (tablet) "Install app" else "Install")
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        if (apps.isEmpty()) {
+            Surface(shape = RoundedCornerShape(22.dp), color = CardBg,
+                modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 44.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(68.dp).clip(RoundedCornerShape(20.dp))
+                        .background(if (IsDark) Color(0xFF252B33) else Color(0xFFF0F1F3)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Apps, null, tint = Muted, modifier = Modifier.size(32.dp))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Your app drawer is empty", fontWeight = FontWeight.SemiBold)
+                    Text("Install an .anc application to get started.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        } else {
+            apps.chunked(columns).forEach { rowApps ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowApps.forEach { app ->
+                        Column(Modifier.weight(1f).padding(vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box {
+                                Surface(
+                                    shape = RoundedCornerShape(21.dp),
+                                    color = if (IsDark) Color(0xFF252B33) else Color(0xFFFFF0E9),
+                                    modifier = Modifier.size(if (tablet) 76.dp else 68.dp)
+                                        .clickable { onOpen(app) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(appDrawerIcon(app.id), contentDescription = app.name,
+                                            tint = if (app.androidSupport) Accent else Muted,
+                                            modifier = Modifier.size(if (tablet) 34.dp else 30.dp))
+                                    }
+                                }
+                                Box(Modifier.align(Alignment.BottomEnd).offset(x = 5.dp, y = 5.dp)) {
+                                    Box(Modifier.size(20.dp).clip(CircleShape)
+                                        .background(CardBg).clickable { menuFor = app.id },
+                                        contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.MoreHoriz, "App options", tint = Muted,
+                                            modifier = Modifier.size(15.dp))
+                                    }
+                                    DropdownMenu(expanded = menuFor == app.id,
+                                        onDismissRequest = { menuFor = null }) {
+                                        DropdownMenuItem(text = { Text("Open") }, onClick = {
+                                            menuFor = null; onOpen(app)
+                                        })
+                                        DropdownMenuItem(text = { Text("Uninstall") }, onClick = {
+                                            menuFor = null; onRemove(app)
+                                        })
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(9.dp))
+                            Text(app.name, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!app.androidSupport) {
+                                Text("Not on Android yet", color = Muted, fontSize = 9.sp,
+                                    maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                        }
+                    }
+                    repeat(columns - rowApps.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Installed on this device: ${apps.size}", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun appDrawerIcon(id: String) = when (id) {
+    "task-tracker" -> Icons.Rounded.CheckCircle
+    "habit-tracker" -> Icons.Rounded.CalendarMonth
+    "document-writer", "writer" -> Icons.Rounded.Article
+    "journal" -> Icons.Rounded.EditNote
+    "focus-timer" -> Icons.Rounded.Timer
+    "file-manager" -> Icons.Rounded.Folder
+    else -> Icons.Rounded.Extension
+}
+
+@Composable
+private fun AppUnavailableScreen(
+    message: String,
+    tablet: Boolean,
+    appName: String = "Application",
+    onBack: () -> Unit
+) {
+    PageFrame(tablet) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
+            Column {
+                Text(appName, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Application workspace", color = Muted, fontSize = 12.sp)
             }
         }
         Spacer(Modifier.height(20.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Inventory2, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Installed applications", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(apps.size.toString(), color = Muted, fontSize = 12.sp)
-                }
+        Surface(shape = RoundedCornerShape(20.dp), color = CardBg,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Extension, null, tint = Muted, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(12.dp))
-                if (apps.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 34.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.Apps, null, tint = Muted, modifier = Modifier.size(38.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text("No applications installed", fontWeight = FontWeight.Medium)
-                            Text("Choose an .anc package to get started.", color = Muted, fontSize = 12.sp)
-                        }
-                    }
-                } else {
-                    apps.forEachIndexed { index, app ->
-                        if (index > 0) HorizontalDivider(color = Line)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(if (IsDark) Color(0xFF3A2922) else Color(0xFFFFF0E9)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Extension, null, tint = Accent)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(app.name, fontWeight = FontWeight.SemiBold)
-                                Text("v${app.version} · ${if (app.androidSupport) "Android ready" else "Android implementation needed"}", color = Muted, fontSize = 11.sp)
-                                if (app.description.isNotBlank()) Text(app.description, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            TextButton(onClick = { onOpen(app) }) { Text("Open") }
-                            IconButton(onClick = { onRemove(app) }) { Icon(Icons.Rounded.DeleteOutline, "Uninstall", tint = Muted) }
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Security, null, tint = Green)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Private installation", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Packages are extracted into ANCHOR's private app storage. Package paths and declared SHA-256 checksums are validated.", color = Muted, fontSize = 11.sp)
-                }
+                Text(message, color = Muted, fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
