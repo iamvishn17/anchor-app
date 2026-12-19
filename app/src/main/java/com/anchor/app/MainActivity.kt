@@ -387,10 +387,12 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     BoxWithConstraints(Modifier.fillMaxSize().background(CanvasBg)) {
         val tablet = maxWidth >= 760.dp
         Column(Modifier.fillMaxSize()) {
-            if (tablet) {
-                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
-            } else {
-                PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+            if (selectedApp == null) {
+                if (tablet) {
+                    TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+                } else {
+                    PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+                }
             }
             AnimatedContent(
                 targetState = section to selectedApp,
@@ -436,7 +438,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 }
             }
         }
-        if (!tablet) {
+        if (!tablet && selectedApp == null) {
             PhoneFloatingControls(
                 section = section,
                 onSelect = { section = it; selectedApp = null },
@@ -877,7 +879,7 @@ private fun AppUnavailableScreen(
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.ExtensionOff, null, tint = Muted, modifier = Modifier.size(42.dp))
+                Icon(Icons.Rounded.Extension, null, tint = Muted, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(12.dp))
                 Text(message, color = Muted, fontSize = 13.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
