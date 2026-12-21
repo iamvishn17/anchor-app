@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -469,7 +471,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                     activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
                     activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps.size, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { selectedApp = "__productivity__" })
                     activeSection == Section.APPS -> AppsScreen(
-                        apps, tablet,
+                        apps, tablet, context,
                         onInstall = { picker.launch(arrayOf("*/*")) },
                         onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
                         onRemove = { app ->
@@ -770,65 +772,83 @@ private fun MiniMetric(title: String, value: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () -> Unit, onOpen: (InstalledApp) -> Unit, onRemove: (InstalledApp) -> Unit) {
+private fun AppsScreen(
+    apps: List<InstalledApp>, tablet: Boolean, context: android.content.Context,
+    onInstall: () -> Unit, onOpen: (InstalledApp) -> Unit, onRemove: (InstalledApp) -> Unit
+) {
     PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Applications", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text("Extend ANCHOR with installable .anc applications.", color = Muted, fontSize = 13.sp)
+                Text("Apps", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text("Your installed ANCHOR applications.", color = Muted, fontSize = 13.sp)
             }
-            Button(onClick = onInstall, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-                Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(if (tablet) "Install .anc" else "Install")
+            Button(onClick = onInstall, shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Install .anc")
             }
         }
-        Spacer(Modifier.height(20.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Inventory2, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Installed applications", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(apps.size.toString(), color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(22.dp))
+        if (apps.isEmpty()) {
+            Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Apps, null, tint = Muted, modifier = Modifier.size(42.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("Your app drawer is empty", fontWeight = FontWeight.SemiBold)
+                    Text("Install an .anc package to add an application.", color = Muted, fontSize = 12.sp)
                 }
-                Spacer(Modifier.height(12.dp))
-                if (apps.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 34.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.Apps, null, tint = Muted, modifier = Modifier.size(38.dp))
+            }
+        } else {
+            val columns = if (tablet) 5 else 3
+            apps.chunked(columns).forEach { rowApps ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowApps.forEach { app ->
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable { onOpen(app) }
+                                .padding(horizontal = 5.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            val iconFile = remember(app.id, app.version, app.iconPath) {
+                                File(context.filesDir, "${app.path}/${app.iconPath}")
+                            }
+                            val iconBitmap = remember(iconFile.absolutePath, app.version) {
+                                if (iconFile.isFile) try {
+                                    android.graphics.BitmapFactory.decodeFile(iconFile.absolutePath)?.asImageBitmap()
+                                } catch (_: Exception) { null } else null
+                            }
+                            Box(Modifier.size(if (tablet) 66.dp else 58.dp).clip(RoundedCornerShape(18.dp))
+                                .background(if (IsDark) Color(0xFF30343B) else Color(0xFFFFF0E9)),
+                                contentAlignment = Alignment.Center) {
+                                if (iconBitmap != null) {
+                                    Image(iconBitmap, contentDescription = app.name, modifier = Modifier.fillMaxSize().padding(5.dp))
+                                } else {
+                                    Text(app.name.take(1).uppercase(), color = Accent,
+                                        fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
-                            Text("No applications installed", fontWeight = FontWeight.Medium)
-                            Text("Choose an .anc package to get started.", color = Muted, fontSize = 12.sp)
+                            Text(app.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (app.androidSupport) "Installed" else "Not on Android yet",
+                                color = Muted, fontSize = 9.sp, maxLines = 1)
+                            IconButton(onClick = { onRemove(app) }, modifier = Modifier.size(26.dp)) {
+                                Icon(Icons.Rounded.DeleteOutline, "Uninstall ${app.name}", tint = Muted,
+                                    modifier = Modifier.size(15.dp))
+                            }
                         }
                     }
-                } else {
-                    apps.forEachIndexed { index, app ->
-                        if (index > 0) HorizontalDivider(color = Line)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(if (IsDark) Color(0xFF3A2922) else Color(0xFFFFF0E9)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Extension, null, tint = Accent)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(app.name, fontWeight = FontWeight.SemiBold)
-                                Text("v${app.version} · ${if (app.androidSupport) "Android ready" else "Android implementation needed"}", color = Muted, fontSize = 11.sp)
-                                if (app.description.isNotBlank()) Text(app.description, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            TextButton(onClick = { onOpen(app) }) { Text("Open") }
-                            IconButton(onClick = { onRemove(app) }) { Icon(Icons.Rounded.DeleteOutline, "Uninstall", tint = Muted) }
-                        }
-                    }
+                    repeat(columns - rowApps.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(18.dp))
         Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Security, null, tint = Green)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Private installation", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Packages are extracted into ANCHOR's private app storage. Package paths and declared SHA-256 checksums are validated.", color = Muted, fontSize = 11.sp)
+                    Text("Packages are extracted into ANCHOR's private app storage. Package paths and declared SHA-256 checksums are validated.",
+                        color = Muted, fontSize = 11.sp)
                 }
             }
         }
