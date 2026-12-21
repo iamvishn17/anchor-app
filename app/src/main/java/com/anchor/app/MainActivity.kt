@@ -209,10 +209,13 @@ class MainActivity : ComponentActivity() {
                     ?: throw IllegalArgumentException("The Android implementation file is missing.")
                 val appSpec = JSONObject(zip.getInputStream(androidEntry).bufferedReader().use { it.readText() })
                 require(appSpec.optString("runtime") == "anchor.compose-schema.v1" &&
-                    appSpec.optInt("schema") == 1 && appSpec.optString("app_id") == id &&
-                    appSpec.optString("screen") == "tasks" && appSpec.optString("record_type") == "task") {
-                    "This Android implementation is not supported by this ANCHOR build."
+                    appSpec.optInt("schema") == 2 && appSpec.optString("app_id") == id &&
+                    appSpec.has("fields") && appSpec.has("screens") && appSpec.has("widgets") &&
+                    appSpec.optString("record_type").isNotBlank()) {
+                    "This Android descriptor does not match the ANCHOR Compose schema 2 contract."
                 }
+                // The schema is platform-neutral. A package can be installed even when this
+                // Android release has not yet implemented one of its declared screen types.
                 true
             } else false
             require(!declaresAndroid || androidSupported) { "The package declares Android support but has no supported Android implementation." }
@@ -223,6 +226,8 @@ class MainActivity : ComponentActivity() {
                 val existing = old.getJSONObject(i)
                 if (existing.optString("id") != id) updated.put(existing)
             }
+            val iconPath = manifest.optJSONObject("icons")?.optString("android")
+                ?.takeIf { it.isNotBlank() } ?: manifest.optString("icon")
             val app = JSONObject().put("id", id).put("name", name).put("version", version)
                 .put("description", manifest.optString("description"))
                 .put("publisher", manifest.optString("publisher"))
@@ -230,7 +235,7 @@ class MainActivity : ComponentActivity() {
                 .put("path", "extensions/$id/$version")
                 .put("packagePath", savedPackage.absolutePath)
                 .put("sha256", packageSha).put("signer", signer).put("platforms", platformList)
-                .put("androidSupport", androidSupported)
+                .put("androidSupport", androidSupported).put("iconPath", iconPath)
             updated.put(app)
             registry.writeText(updated.toString(2))
             temp.delete()
@@ -242,7 +247,8 @@ class MainActivity : ComponentActivity() {
 data class InstalledApp(
     val id: String, val name: String, val version: String,
     val description: String, val publisher: String, val androidSupport: Boolean,
-    val packagePath: String, val sha256: String, val signer: String, val platforms: List<String>
+    val packagePath: String, val sha256: String, val signer: String, val platforms: List<String>,
+    val iconPath: String = ""
 )
 
 private fun loadApps(context: android.content.Context): List<InstalledApp> {
@@ -255,7 +261,8 @@ private fun loadApps(context: android.content.Context): List<InstalledApp> {
             InstalledApp(o.optString("id"), o.optString("name"), o.optString("version"),
                 o.optString("description"), o.optString("publisher"), o.optBoolean("androidSupport"),
                 o.optString("packagePath"), o.optString("sha256"), o.optString("signer"),
-                (o.optJSONArray("platforms") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } })
+                (o.optJSONArray("platforms") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
+                o.optString("iconPath"))
         }
     } catch (_: Exception) { emptyList() }
 }
