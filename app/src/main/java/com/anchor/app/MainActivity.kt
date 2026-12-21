@@ -310,9 +310,11 @@ class TaskDatabase(context: android.content.Context) {
     }
     suspend fun complete(id: String) {
         val current = dao.record("task-tracker", "task", id) ?: return
-        if (JSONObject(current.payloadJson).optString("status") == "done") return
-        advance(id, "doing")
-        advance(id, "doing")
+        val payload = JSONObject(current.payloadJson)
+        if (payload.optString("status") == "done") return
+        payload.put("status", "done")
+        payload.put("finished_at", java.time.LocalDateTime.now().format(localTime))
+        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis(), deleted=false), "upsert")
     }
     suspend fun delete(id: String) {
         val current = dao.record("task-tracker", "task", id) ?: return
@@ -375,6 +377,8 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var notice by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var taskVersion by remember { mutableIntStateOf(0) }
+    var taskItems by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
+    LaunchedEffect(taskVersion) { taskItems = withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.all() } }
     var serverDraft by remember { mutableStateOf(auth.serverUrl()) }
     var keyDraft by remember { mutableStateOf(auth.apiKey()) }
     var syncRunning by remember { mutableStateOf(false) }
@@ -390,6 +394,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             syncRunning = true
             try {
                 withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncEngine(context, auth, syncDao).sync() }
+                taskVersion++
                 notice = "All local changes are synced."
             } catch (e: Exception) {
                 notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
@@ -442,7 +447,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet, pendingCount, failedCount)
+                    activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps.size, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { notice = "Productivity details are coming in the next part of Build 1." })
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet,
                         onInstall = { picker.launch(arrayOf("*/*")) },
@@ -454,7 +459,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                             notice = "${app.name} removed on this account's devices."
                         }
                     )
-                    else -> ServicesScreen(apps, tablet)
+                    else -> ServicesScreen(taskDb, taskItems, apps, tablet, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenTasks = { selectedApp = "task-tracker" })
                 }
             }
         }
