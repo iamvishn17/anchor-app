@@ -664,7 +664,7 @@ private fun PageFrame(tablet: Boolean, content: @Composable ColumnScope.() -> Un
 
 @Composable
 private fun DashboardScreen(
-    db: TaskDatabase, tasks: List<TaskItem>, appCount: Int, tablet: Boolean,
+    db: TaskDatabase, tasks: List<TaskItem>, apps: List<InstalledApp>, tablet: Boolean,
     pendingCount: Int, failedCount: Int, onOpenTasks: () -> Unit,
     onTaskComplete: (String) -> Unit, onOpenProductivity: () -> Unit
 ) {
@@ -680,12 +680,12 @@ private fun DashboardScreen(
                     Text(when { failedCount > 0 -> "$failedCount changes need attention"; pendingCount > 0 -> "$pendingCount changes waiting to sync"; else -> "All changes saved" }, color = Muted, fontSize = 11.sp)
                 }
             }
-            Text("$appCount apps", color = Muted, fontSize = 11.sp)
+            Text("${apps.size} apps", color = Muted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(18.dp))
         PermanentProductivitySection(tasks, tablet, onOpenProductivity)
         Spacer(Modifier.height(16.dp))
-        WidgetArea("dashboard", db, tasks, tablet, onOpenTasks, onTaskComplete, onOpenProductivity)
+        WidgetArea("dashboard", db, tasks, apps, tablet, onOpenTasks, onTaskComplete, onOpenProductivity)
     }
 }
 
