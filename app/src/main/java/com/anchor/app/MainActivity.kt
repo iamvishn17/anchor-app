@@ -10,6 +10,12 @@ import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,6 +102,15 @@ class MainActivity : ComponentActivity() {
             Line = if (dark) Color(0xFF30363D) else Color(0xFFE8EAED)
             Green = if (dark) Color(0xFF56C69B) else Color(0xFF27966F)
             Red = if (dark) Color(0xFFFF7777) else Color(0xFFD94B4B)
+            SideEffect {
+                window.decorView.setBackgroundColor(CanvasBg.toArgb())
+                window.statusBarColor = CanvasBg.toArgb()
+                window.navigationBarColor = CanvasBg.toArgb()
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = !dark
+                bars.isAppearanceLightNavigationBars = !dark
+                bars.show(WindowInsetsCompat.Type.statusBars())
+            }
             MaterialTheme(
                 colorScheme = if (dark) darkColorScheme(
                     primary = Color(0xFFE5E7EB), secondary = Accent, background = CanvasBg,
@@ -385,6 +400,7 @@ private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboa
 private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String, themeMode: String, onThemeChange: (String) -> Unit) {
     val context = LocalContext.current
     val appScope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val syncDao = remember { AnchorDatabase.get(context).dao() }
     val pendingCount by syncDao.observePendingCount().collectAsState(initial = 0)
     val failedCount by syncDao.observeFailedCount().collectAsState(initial = 0)
@@ -412,15 +428,33 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     }
     fun manualSync() {
         appScope.launch {
+            if (syncRunning) return@launch
             syncRunning = true
             try {
                 withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncEngine(context, auth, syncDao).sync() }
                 taskVersion++
+                apps = loadApps(context)
                 notice = "All local changes are synced."
             } catch (e: Exception) {
                 notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
                     else "Changes remain saved locally. Sync failed."
             } finally { syncRunning = false }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) manualSync()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                manualSync()
+            }
         }
     }
 
@@ -568,7 +602,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
 @Composable
 private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettings: () -> Unit, onAccount: () -> Unit, syncStatus: String, onSync: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("ANCHOR", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+        Text("ANCHOR", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
         Spacer(Modifier.width(18.dp))
         Surface(shape = RoundedCornerShape(40.dp), color = CardBg, shadowElevation = 3.dp, modifier = Modifier.weight(1f).widthIn(max = 520.dp)) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
@@ -579,7 +613,7 @@ private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettin
                 Row(Modifier.fillMaxWidth()) {
                     Section.values().forEach { item ->
                         Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(30.dp)).clickable { onSelect(item) }, contentAlignment = Alignment.Center) {
-                            Text(item.label, color = if (section == item) Color.White else Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(item.label, color = if (section == item) (if (IsDark) Color(0xFF111316) else Color.White) else Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -595,7 +629,7 @@ private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettin
 @Composable
 private fun PhoneHeader(onAccount: () -> Unit, syncStatus: String, onSync: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("ANCHOR", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+        Text("ANCHOR", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
         Spacer(Modifier.weight(1f))
         SyncStatusButton(syncStatus, onSync)
         IconButton(onClick = onAccount) { Icon(Icons.Rounded.AccountCircle, "Account", tint = Ink) }
@@ -640,7 +674,7 @@ private fun PhoneFloatingControls(
                 Row(Modifier.fillMaxWidth()) {
                     Section.values().forEach { item ->
                         Box(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(26.dp)).clickable { onSelect(item) }, contentAlignment = Alignment.Center) {
-                            Text(item.label, color = if (section == item) Color.White else Muted, fontSize = 12.sp,
+                            Text(item.label, color = if (section == item) (if (IsDark) Color(0xFF111316) else Color.White) else Muted, fontSize = 12.sp,
                                 fontWeight = if (section == item) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
                         }
                     }
@@ -671,7 +705,7 @@ private fun DashboardScreen(
     PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Dashboard", fontSize = if (tablet) 28.sp else 25.sp, fontWeight = FontWeight.Bold)
+                Text("Dashboard", color = Ink, fontSize = if (tablet) 28.sp else 25.sp, fontWeight = FontWeight.Bold)
                 Text("Your productivity and workspace at a glance.", color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(7.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
