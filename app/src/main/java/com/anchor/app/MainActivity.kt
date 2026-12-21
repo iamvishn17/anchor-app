@@ -906,7 +906,7 @@ private fun ServicesScreen(
         Text("Services", fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Text("Quick actions and live services from your installed apps.", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
-        WidgetArea("services", db, tasks, tablet, onOpenTasks, onTaskComplete, onOpenTasks)
+        WidgetArea("services", db, tasks, apps, tablet, onOpenTasks, onTaskComplete, onOpenTasks)
     }
 }
 
