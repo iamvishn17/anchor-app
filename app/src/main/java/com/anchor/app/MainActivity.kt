@@ -683,8 +683,50 @@ private fun DashboardScreen(
             Text("$appCount apps", color = Muted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(18.dp))
+        PermanentProductivitySection(tasks, tablet, onOpenProductivity)
+        Spacer(Modifier.height(16.dp))
         WidgetArea("dashboard", db, tasks, tablet, onOpenTasks, onTaskComplete, onOpenProductivity)
     }
+}
+
+@Composable
+private fun PermanentProductivitySection(tasks: List<TaskItem>, tablet: Boolean, onOpen: () -> Unit) {
+    val todayScore = TaskRules.score(tasks, TaskRules.today())
+    val days = (6 downTo 0).map { java.time.LocalDate.now().minusDays(it.toLong()) }
+    @Composable fun GraphCard() {
+        Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth().clickable { onOpen() }) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Productivity", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Last seven days", color = Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().height(94.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Bottom) {
+                    days.forEach { day ->
+                        val value = TaskRules.score(tasks, day.toString())
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth(.7f).height(((value ?: 0.0) * .72).toInt().coerceAtLeast(if (value == null) 0 else 3).dp).clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)).background(if (value == null) Line else Accent))
+                            }
+                            Spacer(Modifier.height(5.dp))
+                            Text(day.dayOfWeek.name.take(1), fontSize = 9.sp, color = Muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    @Composable fun ScoreCard() {
+        Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth().clickable { onOpen() }) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Productivity score", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Overall score today", color = Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(15.dp))
+                Text(if (todayScore == null) "—" else String.format(java.util.Locale.US, "%.0f%%", todayScore), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Text(if (todayScore == null) "No tasks due today" else "Based on tasks due today", color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+    if (tablet) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.weight(1.5f)) { GraphCard() }; Box(Modifier.weight(1f)) { ScoreCard() } }
+    else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { GraphCard(); ScoreCard() }
 }
 
 @Composable
@@ -808,7 +850,7 @@ private fun AppsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             val iconFile = remember(app.id, app.version, app.iconPath) {
-                                File(context.filesDir, "${app.path}/${app.iconPath}")
+                                File(context.filesDir, "extensions/${app.id}/${app.version}/${app.iconPath}")
                             }
                             val iconBitmap = remember(iconFile.absolutePath, app.version) {
                                 if (iconFile.isFile) try {
