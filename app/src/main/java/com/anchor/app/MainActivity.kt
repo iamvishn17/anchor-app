@@ -276,30 +276,63 @@ private fun removeApp(context: android.content.Context, id: String) {
 }
 
 class TaskDatabase(context: android.content.Context) {
-    private val dao = com.anchor.app.data.local.AnchorDatabase.get(context).dao()
+    private val dao = AnchorDatabase.get(context).dao()
+    private val localTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
     suspend fun all(): List<TaskItem> = dao.allTasks().map { row ->
         val payload = JSONObject(row.payloadJson)
         TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
-            payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""))
+            payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""),
+            payload.optString("created_at"), payload.optString("finished_at").takeIf { it.isNotBlank() && it != "null" })
     }
     suspend fun add(title: String, due: String, priority: Int) {
+        val clean = TaskRules.cleanTitle(title)
+        require(clean.isNotEmpty()) { "Give the task a title." }
+        require(clean.length <= 200) { "Task titles must be 200 characters or fewer." }
+        val dueDate = due.trim().takeIf { it.isNotEmpty() }?.let {
+            try { java.time.LocalDate.parse(it).toString() }
+            catch (_: Exception) { throw IllegalArgumentException("The due date must look like 2026-12-31, or be left empty.") }
+        }
         val id = java.util.UUID.randomUUID().toString().lowercase()
         val now = System.currentTimeMillis()
-        val payload = JSONObject().put("title", title).put("notes", "").put("priority", priority)
-            .put("status", "todo").put("due", if (due.isBlank()) JSONObject.NULL else due).put("finished_at", JSONObject.NULL).put("created_at", java.time.Instant.now().toString())
-        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
+        val stamp = java.time.LocalDateTime.now().format(localTime)
+        val payload = JSONObject().put("title", clean).put("notes", "").put("priority", priority.coerceIn(0,2))
+            .put("status", "todo").put("due", dueDate ?: JSONObject.NULL)
+            .put("finished_at", JSONObject.NULL).put("created_at", stamp)
+        dao.saveLocalChange(RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
     }
     suspend fun advance(id: String, status: String) {
         val current = dao.record("task-tracker", "task", id) ?: return
         val payload = JSONObject(current.payloadJson)
         val next = when(status) { "todo" -> "doing"; "doing" -> "done"; else -> "todo" }
         payload.put("status", next)
-        payload.put("finished_at", if (next == "done") java.time.Instant.now().toString() else JSONObject.NULL)
-        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis()), "upsert")
+        payload.put("finished_at", if (next == "done") java.time.LocalDateTime.now().format(localTime) else JSONObject.NULL)
+        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis(), deleted=false), "upsert")
+    }
+    suspend fun complete(id: String) {
+        val current = dao.record("task-tracker", "task", id) ?: return
+        if (JSONObject(current.payloadJson).optString("status") == "done") return
+        advance(id, "doing")
+        advance(id, "doing")
     }
     suspend fun delete(id: String) {
         val current = dao.record("task-tracker", "task", id) ?: return
         dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
+    }
+    suspend fun widgetLayout(surface: String): List<String> {
+        val id = AnchorIds.anchorRecordId("layout:$surface")
+        val row = dao.record("anchor", "layout", id) ?: return if (surface == "dashboard")
+            listOf("today", "productivity-graph", "productivity-score") else listOf("open-tasks")
+        val widgets = JSONObject(row.payloadJson).optJSONArray("widgets") ?: JSONArray()
+        return (0 until widgets.length()).mapNotNull { i ->
+            widgets.optJSONObject(i)?.takeIf { it.optString("app") == "task-tracker" }?.optString("widget")
+        }
+    }
+    suspend fun saveWidgetLayout(surface: String, widgets: List<String>) {
+        val id = AnchorIds.anchorRecordId("layout:$surface")
+        val payload = JSONObject().put("widgets", JSONArray().apply {
+            widgets.distinct().forEach { put(JSONObject().put("app", if (it.startsWith("productivity")) "anchor" else "task-tracker").put("widget", it)) }
+        })
+        dao.saveLocalChange(RecordEntity("anchor", "layout", id, payload.toString(), System.currentTimeMillis()), "upsert")
     }
     suspend fun registerInstalledApp(app: InstalledApp, auth: AnchorAuth) {
         val account = auth.accountId() ?: throw IllegalStateException("Sign in before syncing installed apps.")
@@ -309,7 +342,7 @@ class TaskDatabase(context: android.content.Context) {
             .put("sha256", app.sha256).put("storage_path", storagePath).put("signer", app.signer)
             .put("platforms", JSONArray(app.platforms)).put("installed", true)
         val recordId = AnchorIds.installedAppRecordId(app.id)
-        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()), "upsert")
+        dao.saveLocalChange(RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()), "upsert")
     }
     suspend fun unregisterApp(appId: String) {
         val recordId = AnchorIds.installedAppRecordId(appId)
@@ -318,7 +351,10 @@ class TaskDatabase(context: android.content.Context) {
         dao.saveLocalChange(current.copy(payloadJson = payload.toString(), updatedAt = System.currentTimeMillis()), "upsert")
     }
 }
-data class TaskItem(val id: String, val title: String, val due: String?, val priority: Int, val status: String, val notes: String)
+data class TaskItem(
+    val id: String, val title: String, val due: String?, val priority: Int,
+    val status: String, val notes: String, val createdAt: String = "", val finishedAt: String? = null
+)
 
 private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
 
