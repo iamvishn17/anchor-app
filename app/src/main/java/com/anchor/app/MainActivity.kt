@@ -469,7 +469,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 when {
                     activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
                     activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps.size, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { selectedApp = "__productivity__" })
+                    activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { selectedApp = "__productivity__" })
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet, context,
                         onInstall = { picker.launch(arrayOf("*/*")) },
