@@ -177,3 +177,78 @@ internal fun WidgetMetric(label: String, value: String, modifier: Modifier = Mod
         Text(label, fontSize = 9.sp, color = Muted, maxLines = 2)
     }
 }
+
+
+@Composable
+internal fun WidgetArea(
+    surface: String, db: TaskDatabase, tasks: List<TaskItem>, tablet: Boolean,
+    onOpenTasks: () -> Unit, onTaskComplete: (String) -> Unit, onOpenProductivity: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var placed by remember(surface) { mutableStateOf<List<String>>(emptyList()) }
+    var loaded by remember(surface) { mutableStateOf(false) }
+    var gallery by remember(surface) { mutableStateOf(false) }
+    LaunchedEffect(surface) { placed = db.widgetLayout(surface); loaded = true }
+    fun save(next: List<String>) {
+        placed = next
+        scope.launch { db.saveWidgetLayout(surface, next) }
+    }
+    val available = if (surface == "dashboard") listOf("today", "productivity-graph", "productivity-score") else listOf("open-tasks")
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (loaded) {
+            placed.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { widget ->
+                        Box(Modifier.weight(1f)) {
+                            when (widget) {
+                                "today" -> TasksTodayWidget(tasks, onOpenTasks, { save(placed - widget) }, Modifier.fillMaxWidth())
+                                "open-tasks" -> OpenTasksWidget(tasks, onTaskComplete, { save(placed - widget) }, Modifier.fillMaxWidth())
+                                "productivity-graph" -> ProductivityWidget(tasks, false, onOpenProductivity, { save(placed - widget) }, Modifier.fillMaxWidth())
+                                "productivity-score" -> ProductivityWidget(tasks, true, onOpenProductivity, { save(placed - widget) }, Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(210.dp).clickable { gallery = true },
+            shape = RoundedCornerShape(18.dp), color = CardBg,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Line)
+        ) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Rounded.Add, null, tint = Muted, modifier = Modifier.size(27.dp))
+                Text("Add widgets", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+    if (gallery) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { gallery = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxWidth(if (tablet) .7f else .94f), shape = RoundedCornerShape(20.dp), color = CardBg) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Widget gallery", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { gallery = false }) { Icon(Icons.Rounded.Close, "Close") }
+                    }
+                    available.forEach { id ->
+                        val title = when(id) { "today" -> "Tasks today"; "open-tasks" -> "Open tasks"; "productivity-graph" -> "Productivity"; else -> "Productivity score" }
+                        val description = when(id) { "today" -> "Open and completed tasks today."; "open-tasks" -> "Complete open tasks directly from Services."; "productivity-graph" -> "Seven-day productivity scores."; else -> "Today's overall productivity score." }
+                        val isAdded = id in placed
+                        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(title, fontWeight = FontWeight.SemiBold)
+                                Text(description, color = Muted, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { save(if (isAdded) placed - id else placed + id) }) {
+                                Text(if (isAdded) "Remove" else "Add", color = if (isAdded) Red else Accent)
+                            }
+                        }
+                        HorizontalDivider(color = Line)
+                    }
+                    TextButton(onClick = { gallery = false }, modifier = Modifier.align(Alignment.End)) { Text("Done") }
+                }
+            }
+        }
+    }
+}
