@@ -197,7 +197,8 @@ internal fun WidgetArea(
     val available = if (surface == "dashboard") listOf("today", "productivity-graph", "productivity-score") else listOf("open-tasks")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loaded) {
-            placed.chunked(4).forEach { row ->
+            val cells = placed + "__add__"
+            cells.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { widget ->
                         Box(Modifier.weight(1f)) {
@@ -206,21 +207,22 @@ internal fun WidgetArea(
                                 "open-tasks" -> OpenTasksWidget(tasks, onTaskComplete, { save(placed - widget) }, Modifier.fillMaxWidth())
                                 "productivity-graph" -> ProductivityWidget(tasks, false, onOpenProductivity, { save(placed - widget) }, Modifier.fillMaxWidth())
                                 "productivity-score" -> ProductivityWidget(tasks, true, onOpenProductivity, { save(placed - widget) }, Modifier.fillMaxWidth())
+                                "__add__" -> Surface(
+                                    modifier = Modifier.fillMaxWidth().height(210.dp).clickable { gallery = true },
+                                    shape = RoundedCornerShape(18.dp), color = CardBg,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Muted.copy(alpha = .55f))
+                                ) {
+                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center) {
+                                        Icon(Icons.Rounded.Add, null, tint = Muted, modifier = Modifier.size(27.dp))
+                                        Text("Add widgets", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Medium)
+                                    }
+                                }
                             }
                         }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-            }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth().height(210.dp).clickable { gallery = true },
-            shape = RoundedCornerShape(18.dp), color = CardBg,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Line)
-        ) {
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Icon(Icons.Rounded.Add, null, tint = Muted, modifier = Modifier.size(27.dp))
-                Text("Add widgets", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Medium)
             }
         }
     }
