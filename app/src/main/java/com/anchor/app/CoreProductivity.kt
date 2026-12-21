@@ -31,11 +31,11 @@ internal object TaskRules {
     private val dayFormat = DateTimeFormatter.ISO_LOCAL_DATE
     fun today(): String = LocalDate.now().format(dayFormat)
     fun cleanTitle(value: String): String = value.trim().replace(Regex("\\s+"), " ")
-    fun openTasks(tasks: List<TaskItem>, day: String = today()) = tasks.filter {
-        it.status != "done" && (it.due.isNullOrBlank() || it.due <= day)
-    }.sortedWith(compareBy<TaskItem> { if (!it.due.isNullOrBlank() && it.due < day) 0 else 1 }
-        .thenBy { it.due ?: "9999-12-31" }.thenByDescending { it.priority }.thenBy { it.id })
-    fun openToday(tasks: List<TaskItem>, day: String = today()) = openTasks(tasks, day).filter { it.due.isNullOrBlank() || it.due <= day }
+    fun openTasks(tasks: List<TaskItem>, day: String = today()) = tasks.filter { it.status != "done" }
+        .sortedWith(compareBy<TaskItem> { if (!it.due.isNullOrBlank() && it.due < day) 0 else 1 }
+            .thenBy { it.due ?: "9999-12-31" }.thenByDescending { it.priority }.thenBy { it.id })
+    fun openToday(tasks: List<TaskItem>, day: String = today()) = openTasks(tasks, day)
+        .filter { it.due.isNullOrBlank() || it.due <= day }
     fun overdue(tasks: List<TaskItem>, day: String = today()) =
         tasks.count { it.status != "done" && !it.due.isNullOrBlank() && it.due < day }
     fun completed(tasks: List<TaskItem>, day: String) =
@@ -83,7 +83,7 @@ internal fun TasksTodayWidget(
 ) {
     CoreWidgetTile("Tasks today", "Tasks", onRemove, modifier) {
         val today = TaskRules.today()
-        val open = TaskRules.openTasks(tasks).size
+        val open = TaskRules.openToday(tasks).size
         val done = TaskRules.completed(tasks, today).size
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             WidgetMetric("Open today", open.toString(), Modifier.weight(1f))
@@ -101,7 +101,7 @@ internal fun OpenTasksWidget(
     tasks: List<TaskItem>, onComplete: (String) -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier
 ) {
     CoreWidgetTile("Open tasks", "Tasks", onRemove, modifier) {
-        val open = TaskRules.openToday(tasks)
+        val open = TaskRules.openTasks(tasks)
         Text("${open.size} open", fontSize = 10.sp, color = Muted)
         Column(Modifier.weight(1f).fillMaxWidth()) {
             open.take(5).forEach { task ->
