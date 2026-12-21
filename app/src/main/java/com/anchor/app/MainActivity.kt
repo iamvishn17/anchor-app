@@ -336,6 +336,17 @@ class TaskDatabase(context: android.content.Context) {
         })
         dao.saveLocalChange(RecordEntity("anchor", "layout", id, payload.toString(), System.currentTimeMillis()), "upsert")
     }
+    suspend fun productivityApps(): List<String> {
+        val id = AnchorIds.anchorRecordId("productivity-apps")
+        val row = dao.record("anchor", "productivity", id) ?: return listOf("task-tracker")
+        val apps = JSONObject(row.payloadJson).optJSONArray("apps") ?: JSONArray()
+        return (0 until apps.length()).map { apps.optString(it) }
+    }
+    suspend fun saveProductivityApps(apps: List<String>) {
+        val id = AnchorIds.anchorRecordId("productivity-apps")
+        val payload = JSONObject().put("apps", JSONArray(apps.distinct()))
+        dao.saveLocalChange(RecordEntity("anchor", "productivity", id, payload.toString(), System.currentTimeMillis()), "upsert")
+    }
     suspend fun registerInstalledApp(app: InstalledApp, auth: AnchorAuth) {
         val account = auth.accountId() ?: throw IllegalStateException("Sign in before syncing installed apps.")
         val storagePath = "$account/${app.sha256}.anc"
@@ -447,7 +458,8 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps.size, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { notice = "Productivity details are coming in the next part of Build 1." })
+                    activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
+                    activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps.size, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { selectedApp = "__productivity__" })
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet,
                         onInstall = { picker.launch(arrayOf("*/*")) },
