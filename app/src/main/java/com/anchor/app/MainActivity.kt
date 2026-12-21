@@ -458,7 +458,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
+                    activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
                     activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps.size, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { selectedApp = "__productivity__" })
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet,
@@ -1005,6 +1005,120 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
                         TextButton(onClick = {
                             scope.launch { db.delete(task.id); deleteTarget = null; onChanged() }
                         }) { Text("Delete", color = Red) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ProductivityScreen(
+    db: TaskDatabase, tasks: List<TaskItem>, apps: List<InstalledApp>, revision: Int,
+    tablet: Boolean, onChanged: () -> Unit, onBack: () -> Unit
+) {
+    var selectedDay by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var period by remember { mutableIntStateOf(7) }
+    var selectedApps by remember { mutableStateOf(listOf("task-tracker")) }
+    var showApps by remember { mutableStateOf(false) }
+    var dateDraft by remember { mutableStateOf(selectedDay.toString()) }
+    var dateError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(revision) { selectedApps = db.productivityApps() }
+    fun dayScore(day: java.time.LocalDate): Double? {
+        val values = selectedApps.mapNotNull { app -> if (app == "task-tracker") TaskRules.score(tasks, day.toString()) else null }
+        return if (values.isEmpty()) null else values.average()
+    }
+    PageFrame(tablet) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
+            Column {
+                Text("Productivity", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text("Each productivity app scores a day out of 100. The overall score is their average.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { showApps = true }) { Text("Productivity apps") }
+            Spacer(Modifier.weight(1f))
+            listOf(7 to "Last 7 days", 30 to "Last 30 days").forEach { (days, label) ->
+                FilterChip(selected = period == days, onClick = { period = days }, label = { Text(label, fontSize = 10.sp) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(17.dp)) {
+                Text("Daily score", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(12.dp))
+                val days = (period - 1 downTo 0).map { java.time.LocalDate.now().minusDays(it.toLong()) }
+                Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+                    days.forEach { day ->
+                        val value = dayScore(day)
+                        Column(Modifier.weight(1f).fillMaxHeight().clickable { selectedDay = day }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(value?.let { "%.0f".format(java.util.Locale.US, it) } ?: "–", fontSize = 8.sp, color = if (day == selectedDay) Ink else Muted)
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth(.7f).height((value?.toInt() ?: 0).coerceAtLeast(if (value == null) 0 else 3).dp)
+                                    .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                    .background(if (day == selectedDay) Accent else if (value == null) Line else Color(0xFFC4C9D1)))
+                            }
+                            Text(if (period == 7) day.format(java.time.format.DateTimeFormatter.ofPattern("EEE")) else day.dayOfMonth.toString(),
+                                fontSize = 8.sp, color = if (day == selectedDay) Ink else Muted)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(17.dp)) {
+                Text("Day details", fontWeight = FontWeight.SemiBold)
+                Text(selectedDay.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, dd MMMM yyyy")), color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(12.dp))
+                val score = dayScore(selectedDay)
+                Text(score?.let { "%.1f%%".format(java.util.Locale.US, it) } ?: "No data",
+                    fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                selectedApps.forEach { appId ->
+                    val appName = apps.firstOrNull { it.id == appId }?.name ?: if (appId == "task-tracker") "Tasks" else appId
+                    val value = if (appId == "task-tracker") TaskRules.score(tasks, selectedDay.toString()) else null
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(appName, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(value?.let { "%.1f%%".format(java.util.Locale.US, it) } ?: "no data", color = Muted, fontSize = 11.sp)
+                    }
+                    LinearProgressIndicator(progress = { ((value ?: 0.0) / 100.0).toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(dateDraft, { dateDraft = it; dateError = null }, label = { Text("Select day · YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (dateError != null) Text(dateError!!, color = Red, fontSize = 11.sp)
+                TextButton(onClick = {
+                    try { selectedDay = java.time.LocalDate.parse(dateDraft); dateError = null }
+                    catch (_: Exception) { dateError = "Enter a valid date in YYYY-MM-DD format." }
+                }, modifier = Modifier.align(Alignment.End)) { Text("Show day") }
+            }
+        }
+    }
+    if (showApps) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showApps = false }) {
+            Surface(shape = RoundedCornerShape(20.dp), color = CardBg) {
+                Column(Modifier.padding(20.dp)) {
+                    Text("Productivity apps", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Choose installed apps that contribute to the overall score.", color = Muted, fontSize = 12.sp)
+                    apps.filter { it.androidSupport }.forEach { app ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            selectedApps = if (app.id in selectedApps) selectedApps - app.id else selectedApps + app.id
+                        }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = app.id in selectedApps, onCheckedChange = { checked ->
+                                selectedApps = if (checked) selectedApps + app.id else selectedApps - app.id
+                            })
+                            Text(app.name, fontSize = 13.sp)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { showApps = false }) { Text("Cancel") }
+                        TextButton(onClick = {
+                            scope.launch { db.saveProductivityApps(selectedApps); showApps = false; onChanged() }
+                        }) { Text("Save") }
                     }
                 }
             }
