@@ -61,18 +61,19 @@ import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
+import com.anchor.app.data.local.RecordEntity
 import com.anchor.app.data.sync.AnchorSyncScheduler
 import com.anchor.app.data.sync.AnchorSyncEngine
 
-private var Ink = Color(0xFF17191C)
-private var Muted = Color(0xFF777D86)
-private val Accent = Color(0xFFEF6B3A)
-private var CanvasBg = Color(0xFFF4F5F6)
-private var Line = Color(0xFFE8EAED)
-private var Green = Color(0xFF27966F)
-private var Red = Color(0xFFD94B4B)
-private var CardBg = Color.White
-private var IsDark = false
+internal var Ink = Color(0xFF17191C)
+internal var Muted = Color(0xFF777D86)
+internal val Accent = Color(0xFFEF6B3A)
+internal var CanvasBg = Color(0xFFF4F5F6)
+internal var Line = Color(0xFFE8EAED)
+internal var Green = Color(0xFF27966F)
+internal var Red = Color(0xFFD94B4B)
+internal var CardBg = Color.White
+internal var IsDark = false
 
 class MainActivity : ComponentActivity() {
     private lateinit var taskDb: TaskDatabase
