@@ -183,19 +183,25 @@ internal fun WidgetMetric(label: String, value: String, modifier: Modifier = Mod
 
 @Composable
 internal fun WidgetArea(
-    surface: String, db: TaskDatabase, tasks: List<TaskItem>, tablet: Boolean,
+    surface: String, db: TaskDatabase, tasks: List<TaskItem>, apps: List<InstalledApp>, tablet: Boolean,
     onOpenTasks: () -> Unit, onTaskComplete: (String) -> Unit, onOpenProductivity: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var placed by remember(surface) { mutableStateOf<List<String>>(emptyList()) }
     var loaded by remember(surface) { mutableStateOf(false) }
     var gallery by remember(surface) { mutableStateOf(false) }
-    LaunchedEffect(surface) { placed = db.widgetLayout(surface); loaded = true }
+    val taskAppInstalled = apps.any { it.id == "task-tracker" && it.androidSupport }
+    LaunchedEffect(surface, taskAppInstalled) {
+        val saved = db.widgetLayout(surface)
+        val allowed = if (taskAppInstalled) setOf("today", "open-tasks") else emptySet()
+        placed = saved.filter { it in allowed }
+        loaded = true
+    }
     fun save(next: List<String>) {
         placed = next
         scope.launch { db.saveWidgetLayout(surface, next) }
     }
-    val available = if (surface == "dashboard") listOf("today", "productivity-graph", "productivity-score") else listOf("open-tasks")
+    val available = if (!taskAppInstalled) emptyList() else if (surface == "dashboard") listOf("today") else listOf("open-tasks")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loaded) {
             val cells = placed + "__add__"
@@ -206,8 +212,6 @@ internal fun WidgetArea(
                             when (widget) {
                                 "today" -> TasksTodayWidget(tasks, onOpenTasks, { save(placed - widget) }, Modifier.fillMaxWidth())
                                 "open-tasks" -> OpenTasksWidget(tasks, onTaskComplete, { save(placed - widget) }, Modifier.fillMaxWidth())
-                                "productivity-graph" -> ProductivityWidget(tasks, false, onOpenProductivity, { save(placed - widget) }, Modifier.fillMaxWidth())
-                                "productivity-score" -> ProductivityWidget(tasks, true, onOpenProductivity, { save(placed - widget) }, Modifier.fillMaxWidth())
                                 "__add__" -> Surface(
                                     modifier = Modifier.fillMaxWidth().height(210.dp).clickable { gallery = true },
                                     shape = RoundedCornerShape(18.dp), color = CardBg,
@@ -236,8 +240,8 @@ internal fun WidgetArea(
                         IconButton(onClick = { gallery = false }) { Icon(Icons.Rounded.Close, "Close") }
                     }
                     available.forEach { id ->
-                        val title = when(id) { "today" -> "Tasks today"; "open-tasks" -> "Open tasks"; "productivity-graph" -> "Productivity"; else -> "Productivity score" }
-                        val description = when(id) { "today" -> "Open and completed tasks today."; "open-tasks" -> "Complete open tasks directly from Services."; "productivity-graph" -> "Seven-day productivity scores."; else -> "Today's overall productivity score." }
+                        val title = if (id == "today") "Tasks today" else "Open tasks"
+                        val description = if (id == "today") "Open and completed tasks today." else "Complete open tasks directly from Services."
                         val isAdded = id in placed
                         Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
