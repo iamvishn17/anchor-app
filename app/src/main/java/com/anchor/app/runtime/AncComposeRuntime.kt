@@ -152,6 +152,38 @@ fun AncAppWorkspace(
 }
 
 @Composable
+fun AncPackageWidget(
+    context: Context,
+    appId: String,
+    version: String,
+    widgetId: String,
+    dao: AnchorDao
+) {
+    val loaded = remember(appId, version) { runCatching { AncDefinitionLoader.load(context, appId, version) } }
+    val definition = loaded.getOrNull()
+    val widget = definition?.widgets?.firstOrNull {
+        it.optString("id", it.optString("widget_id")) == widgetId
+    }
+    if (definition == null || widget == null) {
+        Text("This package widget is unavailable.")
+        return
+    }
+    val rows by dao.observeRecords().collectAsState(initial = emptyList())
+    val appRows = rows.filter { it.appId == appId && !it.deleted }
+    val scope = rememberCoroutineScope()
+    val content = nodeArray(widget.opt("components") ?: widget.opt("content"))
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(widget.optString("title", widgetId), style = MaterialTheme.typography.titleMedium)
+        for (index in 0 until content.length()) {
+            content.optJSONObject(index)?.let { node ->
+                AncNode(node, remember(appId, widgetId) { mutableStateMapOf<String, String>() },
+                    appRows, appId, definition.recordType, dao, scope, {})
+            }
+        }
+    }
+}
+
+@Composable
 private fun AncNode(
     node: JSONObject,
     values: MutableMap<String, String>,
