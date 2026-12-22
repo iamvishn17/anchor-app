@@ -561,12 +561,6 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Account", fontWeight = FontWeight.SemiBold)
                     Text("Signed in as ${auth.username() ?: "ANCHOR user"}", color = Muted, fontSize = 13.sp)
-                    Text("Appearance", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
-                            FilterChip(selected = themeMode == value, onClick = { onThemeChange(value) }, label = { Text(label) })
-                        }
-                    }
                     OutlinedTextField(serverDraft, { serverDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase project URL") })
                     OutlinedTextField(keyDraft, { keyDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase publishable key") })
                     Text("Use a publishable key only. Never use a service_role or secret key.", color = Muted, fontSize = 11.sp)
