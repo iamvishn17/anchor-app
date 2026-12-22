@@ -133,7 +133,7 @@ fun AncAppWorkspace(
                 modifier = Modifier.padding(top = 8.dp))
         }
         Spacer(Modifier.height(12.dp))
-        val nodes = nodeArray(screen.opt("components") ?: screen.opt("content") ?: screen.opt("layout"))
+        val nodes = screenNodes(screen)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items((0 until nodes.length()).map { nodes.getJSONObject(it) }) { node ->
                 AncNode(
@@ -171,7 +171,7 @@ fun AncPackageWidget(
     val rows by dao.observeRecords().collectAsState(initial = emptyList())
     val appRows = rows.filter { it.appId == appId && !it.deleted }
     val scope = rememberCoroutineScope()
-    val content = nodeArray(widget.opt("components") ?: widget.opt("content") ?: widget.opt("layout"))
+    val content = screenNodes(widget)
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(widget.optString("title", widgetId), style = MaterialTheme.typography.titleMedium)
         for (index in 0 until content.length()) {
@@ -195,11 +195,11 @@ private fun AncNode(
     onNavigate: (String) -> Unit
 ) {
     val type = node.optString("type", node.optString("component", node.optString("kind", "text"))).lowercase()
-    val text = node.optString("text", node.optString("title", ""))
+    val text = node.optString("text", node.optString("title", node.optString("label", node.optString("value", ""))))
     val key = node.optString("id", node.optString("field", text))
-    val children = nodeArray(node.opt("children") ?: node.opt("items"))
+    val children = nodeArray(node.opt("children") ?: node.opt("components") ?: node.opt("content") ?: node.opt("layout") ?: node.opt("items"))
     when (type) {
-        "column", "section", "group", "panel" -> Card(Modifier.fillMaxWidth()) {
+        "column", "section", "group", "panel", "container", "vertical", "stack" -> Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.titleMedium)
                 for (i in 0 until children.length()) {
@@ -209,7 +209,7 @@ private fun AncNode(
                 }
             }
         }
-        "row" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        "row", "horizontal" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (i in 0 until children.length()) {
                 children.optJSONObject(i)?.let {
                     AncNode(it, values, rows, appId, defaultRecordType, dao, scope, onNavigate)
@@ -232,14 +232,14 @@ private fun AncNode(
         )
         "spacer" -> Spacer(Modifier.height(node.optInt("height", 12).coerceIn(0, 120).dp))
         "divider" -> Divider()
-        "input", "textfield", "text_field" -> OutlinedTextField(
+        "input", "textfield", "text_field", "text-input", "textinput" -> OutlinedTextField(
             value = values[key] ?: node.optString("value", ""),
             onValueChange = { values[key] = it },
             label = { Text(node.optString("label", text.ifBlank { key })) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = node.optBoolean("single_line", true)
         )
-        "checkbox", "toggle" -> {
+        "checkbox", "toggle", "switch" -> {
             val checked = values[key] == "true"
             Row(Modifier.fillMaxWidth()) {
                 Checkbox(checked = checked, onCheckedChange = { values[key] = it.toString() })
@@ -281,7 +281,7 @@ private fun AncNode(
                 }
             }
         }) { Text(text.ifBlank { node.optString("label", "Continue") }) }
-        "records", "record_list", "list" -> {
+        "records", "record_list", "recordlist", "list", "collection" -> {
             val recordType = node.optString("record_type", defaultRecordType)
             val selected = rows.filter { it.recordType == recordType }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
