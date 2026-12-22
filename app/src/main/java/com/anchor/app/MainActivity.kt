@@ -353,16 +353,23 @@ class TaskDatabase(context: android.content.Context) {
     suspend fun widgetLayout(surface: String): List<String> {
         val id = AnchorIds.anchorRecordId("layout:$surface")
         val row = dao.record("anchor", "layout", id) ?: return if (surface == "dashboard")
-            listOf("today", "productivity-graph", "productivity-score") else listOf("open-tasks")
+            listOf("task-tracker::today") else listOf("task-tracker::open-tasks")
         val widgets = JSONObject(row.payloadJson).optJSONArray("widgets") ?: JSONArray()
         return (0 until widgets.length()).mapNotNull { i ->
-            widgets.optJSONObject(i)?.takeIf { it.optString("app") == "task-tracker" }?.optString("widget")
+            widgets.optJSONObject(i)?.let { item ->
+                val app = item.optString("app")
+                val widget = item.optString("widget")
+                if (app.isNotBlank() && widget.isNotBlank()) "$app::$widget" else null
+            }
         }
     }
     suspend fun saveWidgetLayout(surface: String, widgets: List<String>) {
         val id = AnchorIds.anchorRecordId("layout:$surface")
         val payload = JSONObject().put("widgets", JSONArray().apply {
-            widgets.distinct().forEach { put(JSONObject().put("app", if (it.startsWith("productivity")) "anchor" else "task-tracker").put("widget", it)) }
+            widgets.distinct().forEach { placement ->
+                val split = placement.split("::", limit = 2)
+                if (split.size == 2) put(JSONObject().put("app", split[0]).put("widget", split[1]))
+            }
         })
         dao.saveLocalChange(RecordEntity("anchor", "layout", id, payload.toString(), System.currentTimeMillis()), "upsert")
     }
