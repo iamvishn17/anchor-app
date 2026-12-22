@@ -134,18 +134,28 @@ fun AncAppWorkspace(
         }
         Spacer(Modifier.height(12.dp))
         val nodes = screenNodes(screen)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items((0 until nodes.length()).map { nodes.getJSONObject(it) }) { node ->
-                AncNode(
-                    node = node,
-                    values = values,
-                    rows = appRows,
-                    appId = appId,
-                    defaultRecordType = definition.recordType,
-                    dao = dao,
-                    scope = scope,
-                    onNavigate = { target -> activeScreenId.value = target }
-                )
+        if (nodes.length() == 0) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This screen has no renderable content.", style = MaterialTheme.typography.titleMedium)
+                    Text("The descriptor loaded, but its screen layout is empty or uses an unrecognized structure.")
+                    Text("Screen keys: ${screen.keys().asSequence().toList().joinToString()}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items((0 until nodes.length()).map { nodes.getJSONObject(it) }) { node ->
+                    AncNode(
+                        node = node,
+                        values = values,
+                        rows = appRows,
+                        appId = appId,
+                        defaultRecordType = definition.recordType,
+                        dao = dao,
+                        scope = scope,
+                        onNavigate = { target -> activeScreenId.value = target }
+                    )
+                }
             }
         }
     }
