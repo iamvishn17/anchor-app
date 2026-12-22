@@ -93,33 +93,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         taskDb = TaskDatabase(this)
         setContent {
-            val themePrefs = getSharedPreferences("anchor_ui", MODE_PRIVATE)
-            var themeMode by remember { mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system") }
-            val dark = themeMode == "dark" || (themeMode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
-            IsDark = dark
-            Ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF17191C)
-            Muted = if (dark) Color(0xFFA4AAB4) else Color(0xFF777D86)
-            CanvasBg = if (dark) Color(0xFF111316) else Color(0xFFF4F5F6)
-            CardBg = if (dark) Color(0xFF1C2025) else Color.White
-            Line = if (dark) Color(0xFF30363D) else Color(0xFFE8EAED)
-            Green = if (dark) Color(0xFF56C69B) else Color(0xFF27966F)
-            Red = if (dark) Color(0xFFFF7777) else Color(0xFFD94B4B)
+            IsDark = false
+            Ink = Color(0xFF17191C)
+            Muted = Color(0xFF777D86)
+            CanvasBg = Color(0xFFF4F5F6)
+            CardBg = Color.White
+            Line = Color(0xFFE8EAED)
+            Green = Color(0xFF27966F)
+            Red = Color(0xFFD94B4B)
             SideEffect {
                 window.decorView.setBackgroundColor(CanvasBg.toArgb())
                 window.statusBarColor = CanvasBg.toArgb()
                 window.navigationBarColor = CanvasBg.toArgb()
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
-                bars.isAppearanceLightStatusBars = !dark
-                bars.isAppearanceLightNavigationBars = !dark
+                bars.isAppearanceLightStatusBars = true
+                bars.isAppearanceLightNavigationBars = true
                 bars.show(WindowInsetsCompat.Type.statusBars())
             }
             MaterialTheme(
-                colorScheme = if (dark) darkColorScheme(
-                    primary = Color(0xFFE5E7EB), secondary = Accent, background = CanvasBg,
-                    surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
-                ) else lightColorScheme(
+                colorScheme = lightColorScheme(
                     primary = Ink, secondary = Accent, background = CanvasBg,
-                    surface = CardBg, onSurface = Ink, onBackground = Ink
+                    surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
                 )
             ) {
                 val auth = remember { AnchorAuth(this@MainActivity) }
@@ -134,11 +128,7 @@ class MainActivity : ComponentActivity() {
                     if (signedIn) {
                         AnchorApp(
                             taskDb = taskDb, auth = auth, onSignOut = { signedIn = false },
-                            install = { uri -> installAnc(uri) }, themeMode = themeMode,
-                            onThemeChange = { mode ->
-                                themeMode = mode
-                                themePrefs.edit().putString("theme_mode", mode).apply()
-                            }
+                            install = { uri -> installAnc(uri) }
                         )
                     } else {
                         AnchorAuthGate(auth) { signedIn = true }
@@ -409,7 +399,7 @@ data class TaskItem(
 private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
 
 @Composable
-private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String, themeMode: String, onThemeChange: (String) -> Unit) {
+private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String) {
     val context = LocalContext.current
     val appScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
