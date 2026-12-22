@@ -320,8 +320,48 @@ private fun AncNode(
     }
 }
 
+private fun screenNodes(screen: JSONObject): JSONArray {
+    // Screens and widgets may expose their root as a node, an array, or a named layout.
+    for (name in listOf("components", "content", "layout", "root", "body", "children", "items")) {
+        if (screen.has(name) && !screen.isNull(name)) {
+            val nodes = nodeArray(screen.opt(name))
+            if (nodes.length() > 0) return nodes
+        }
+    }
+    return if (isNodeObject(screen)) JSONArray().put(screen) else JSONArray()
+}
+
+private fun isNodeObject(value: JSONObject): Boolean =
+    value.has("type") || value.has("component") || value.has("kind") ||
+        value.has("children") || value.has("components") || value.has("content") ||
+        value.has("items") || value.has("layout") || value.has("text") ||
+        value.has("title") || value.has("label") || value.has("value") ||
+        value.has("field") || value.has("action")
+
 private fun nodeArray(value: Any?): JSONArray = when (value) {
     is JSONArray -> value
-    is JSONObject -> JSONArray().put(value)
+    is JSONObject -> {
+        if (isNodeObject(value)) JSONArray().put(value)
+        else {
+            val result = JSONArray()
+            val keys = value.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                when (val child = value.opt(key)) {
+                    is JSONObject -> {
+                        if (!child.has("id")) child.put("id", key)
+                        result.put(child)
+                    }
+                    is JSONArray -> for (index in 0 until child.length()) {
+                        child.optJSONObject(index)?.let { item ->
+                            if (!item.has("id")) item.put("id", "$key-$index")
+                            result.put(item)
+                        }
+                    }
+                }
+            }
+            result
+        }
+    }
     else -> JSONArray()
 }
