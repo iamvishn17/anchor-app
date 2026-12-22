@@ -245,8 +245,11 @@ class MainActivity : ComponentActivity() {
                 val existing = old.getJSONObject(i)
                 if (existing.optString("id") != id) updated.put(existing)
             }
-            val iconPath = manifest.optJSONObject("icons")?.optString("android")
-                ?.takeIf { it.isNotBlank() } ?: manifest.optString("icon")
+            val declaredAndroidIcon = manifest.optJSONObject("icons")?.optString("android")
+                ?.takeIf { it.isNotBlank() }
+            val iconPath = declaredAndroidIcon
+                ?: if (manifest.optInt("format") == 2 && declaredPaths.contains("android/icon.png")) "android/icon.png"
+                else manifest.optString("icon")
             val app = JSONObject().put("id", id).put("name", name).put("version", version)
                 .put("description", manifest.optString("description"))
                 .put("publisher", manifest.optString("publisher"))
