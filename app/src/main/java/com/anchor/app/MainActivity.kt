@@ -73,6 +73,7 @@ import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.RecordEntity
 import com.anchor.app.data.sync.AnchorSyncScheduler
 import com.anchor.app.data.sync.AnchorSyncEngine
+import com.anchor.app.runtime.AncAppWorkspace
 
 internal var Ink = Color(0xFF17191C)
 internal var Muted = Color(0xFF777D86)
@@ -502,13 +503,24 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 label = "anchor-page-transition"
             ) { (activeSection, activeApp) ->
                 when {
-                    activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
                     activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
+                    activeApp != null -> {
+                        val runtimeApp = apps.firstOrNull { it.id == activeApp }
+                        if (runtimeApp != null && runtimeApp.androidSupport) {
+                            AncAppWorkspace(context, runtimeApp.id, runtimeApp.version, syncDao) { selectedApp = null }
+                        } else {
+                            Column(Modifier.fillMaxSize().padding(24.dp)) {
+                                TextButton(onClick = { selectedApp = null }) { Text("Back") }
+                                Text(runtimeApp?.name ?: "Application unavailable", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                Text("This application does not provide a supported Android implementation.", color = Muted)
+                            }
+                        }
+                    }
                     activeSection == Section.DASHBOARD -> DashboardScreen(taskDb, taskItems, apps, tablet, pendingCount, failedCount, onOpenTasks = { selectedApp = "task-tracker" }, onTaskComplete = { id -> appScope.launch { taskDb.complete(id); taskVersion++; AnchorSyncScheduler.runNow(context) } }, onOpenProductivity = { selectedApp = "__productivity__" })
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet, context,
                         onInstall = { picker.launch(arrayOf("*/*")) },
-                        onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
+                        onOpen = { app -> if (app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
                         onRemove = { app ->
                             removeApp(context, app.id)
                             apps = loadApps(context)
