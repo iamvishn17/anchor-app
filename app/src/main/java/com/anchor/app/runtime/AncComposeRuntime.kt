@@ -116,7 +116,7 @@ fun AncAppWorkspace(
     }
     val definition = loaded.getOrThrow()
     val rows by dao.observeRecords().collectAsState(initial = emptyList())
-    val appRows = rows.filter { it.appId == appId && it.recordType == definition.recordType && !it.deleted }
+    val appRows = rows.filter { it.appId == appId && !it.deleted }
     val values = remember(appId, version) { mutableStateMapOf<String, String>() }
     val scope = rememberCoroutineScope()
     val activeScreenId = remember(appId, version) { androidx.compose.runtime.mutableStateOf(
@@ -133,7 +133,7 @@ fun AncAppWorkspace(
                 modifier = Modifier.padding(top = 8.dp))
         }
         Spacer(Modifier.height(12.dp))
-        val nodes = nodeArray(screen.opt("components") ?: screen.opt("content"))
+        val nodes = nodeArray(screen.opt("components") ?: screen.opt("content") ?: screen.opt("layout"))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items((0 until nodes.length()).map { nodes.getJSONObject(it) }) { node ->
                 AncNode(
@@ -171,7 +171,7 @@ fun AncPackageWidget(
     val rows by dao.observeRecords().collectAsState(initial = emptyList())
     val appRows = rows.filter { it.appId == appId && !it.deleted }
     val scope = rememberCoroutineScope()
-    val content = nodeArray(widget.opt("components") ?: widget.opt("content"))
+    val content = nodeArray(widget.opt("components") ?: widget.opt("content") ?: widget.opt("layout"))
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(widget.optString("title", widgetId), style = MaterialTheme.typography.titleMedium)
         for (index in 0 until content.length()) {
@@ -250,17 +250,22 @@ private fun AncNode(
             val action = node.optJSONObject("action") ?: JSONObject()
             when (action.optString("type")) {
                 "navigate" -> onNavigate(action.optString("screen"))
-                "create_record" -> scope.launch {
-                    val payload = JSONObject()
+                "create_record", "update_record", "save_record" -> scope.launch {
+                    val typeName = action.optString("record_type", defaultRecordType)
+                    val idField = action.optString("record_id_field")
+                    val requestedId = idField.takeIf { it.isNotBlank() }?.let { values[it] }.orEmpty()
+                    val recordId = if (action.optString("type") == "create_record" || requestedId.isBlank())
+                        UUID.randomUUID().toString() else requestedId
+                    val existing = dao.record(appId, typeName, recordId)
+                    val payload = if (existing != null && action.optBoolean("merge", true))
+                        runCatching { JSONObject(existing.payloadJson) }.getOrDefault(JSONObject()) else JSONObject()
                     val fields = action.optJSONArray("fields") ?: JSONArray()
                     for (i in 0 until fields.length()) {
                         val field = fields.optString(i)
                         payload.put(field, values[field] ?: "")
                     }
-                    val recordId = UUID.randomUUID().toString()
                     dao.saveLocalChange(
-                        RecordEntity(appId, action.optString("record_type", defaultRecordType),
-                            recordId, payload.toString(), System.currentTimeMillis()), "upsert"
+                        RecordEntity(appId, typeName, recordId, payload.toString(), System.currentTimeMillis()), "upsert"
                     )
                     values.clear()
                 }
