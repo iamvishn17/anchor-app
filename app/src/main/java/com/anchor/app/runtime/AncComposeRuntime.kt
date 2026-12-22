@@ -62,13 +62,37 @@ object AncDefinitionLoader {
         require(recordType.matches(Regex("[a-z0-9][a-z0-9_-]{0,63}"))) {
             "Descriptor record_type is invalid."
         }
-        val screensJson = json.optJSONArray("screens") ?: JSONArray()
-        require(screensJson.length() > 0) { "The app descriptor does not define any screens." }
-        val screens = (0 until screensJson.length()).map { index ->
-            screensJson.optJSONObject(index) ?: throw IllegalArgumentException("Screen $index must be an object.")
+        val screensValue = json.opt("screens")
+        val screens = when (screensValue) {
+            is JSONArray -> (0 until screensValue.length()).map { index ->
+                screensValue.optJSONObject(index) ?: throw IllegalArgumentException("Screen $index must be an object.")
+            }
+            is JSONObject -> {
+                val result = mutableListOf<JSONObject>()
+                val keys = screensValue.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val screen = screensValue.optJSONObject(key)
+                        ?: throw IllegalArgumentException("Screen $key must be an object.")
+                    if (!screen.has("id")) screen.put("id", key)
+                    result.add(screen)
+                }
+                result
+            }
+            else -> emptyList()
         }
-        val widgetsJson = json.optJSONArray("widgets") ?: JSONArray()
-        val widgets = (0 until widgetsJson.length()).mapNotNull { widgetsJson.optJSONObject(it) }
+        require(screens.isNotEmpty()) { "The app descriptor does not define any screens." }
+        val widgetsValue = json.opt("widgets")
+        val widgets = when (widgetsValue) {
+            is JSONArray -> (0 until widgetsValue.length()).mapNotNull { widgetsValue.optJSONObject(it) }
+            is JSONObject -> {
+                val result = mutableListOf<JSONObject>()
+                val keys = widgetsValue.keys()
+                while (keys.hasNext()) widgetsValue.optJSONObject(keys.next())?.let { result.add(it) }
+                result
+            }
+            else -> emptyList()
+        }
         return AncAppDefinition(appId, recordType, screens, widgets, json)
     }
 }
@@ -81,7 +105,16 @@ fun AncAppWorkspace(
     dao: AnchorDao,
     onBack: () -> Unit
 ) {
-    val definition = remember(appId, version) { AncDefinitionLoader.load(context, appId, version) }
+    val loaded = remember(appId, version) { runCatching { AncDefinitionLoader.load(context, appId, version) } }
+    if (loaded.isFailure) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onBack) { Text("Back") }
+            Text("Application could not be opened", style = MaterialTheme.typography.titleLarge)
+            Text(loaded.exceptionOrNull()?.message ?: "The app descriptor is invalid.")
+        }
+        return
+    }
+    val definition = loaded.getOrThrow()
     val rows by dao.observeRecords().collectAsState(initial = emptyList())
     val appRows = rows.filter { it.appId == appId && it.recordType == definition.recordType && !it.deleted }
     val values = remember(appId, version) { mutableStateMapOf<String, String>() }
@@ -100,9 +133,7 @@ fun AncAppWorkspace(
                 modifier = Modifier.padding(top = 8.dp))
         }
         Spacer(Modifier.height(12.dp))
-        val nodes = screen.optJSONArray("components")
-            ?: screen.optJSONArray("content")
-            ?: JSONArray()
+        val nodes = nodeArray(screen.opt("components") ?: screen.opt("content"))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items((0 until nodes.length()).map { nodes.getJSONObject(it) }) { node ->
                 AncNode(
@@ -131,10 +162,10 @@ private fun AncNode(
     scope: kotlinx.coroutines.CoroutineScope,
     onNavigate: (String) -> Unit
 ) {
-    val type = node.optString("type", node.optString("component", "text")).lowercase()
+    val type = node.optString("type", node.optString("component", node.optString("kind", "text"))).lowercase()
     val text = node.optString("text", node.optString("title", ""))
     val key = node.optString("id", node.optString("field", text))
-    val children = node.optJSONArray("children") ?: JSONArray()
+    val children = nodeArray(node.opt("children") ?: node.opt("items"))
     when (type) {
         "column", "section", "group", "panel" -> Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -240,4 +271,10 @@ private fun AncNode(
             }
         }
     }
+}
+
+private fun nodeArray(value: Any?): JSONArray = when (value) {
+    is JSONArray -> value
+    is JSONObject -> JSONArray().put(value)
+    else -> JSONArray()
 }
