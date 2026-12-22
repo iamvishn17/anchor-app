@@ -27,6 +27,10 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.time.DayOfWeek
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import com.anchor.app.data.local.AnchorDatabase
+import com.anchor.app.runtime.AncDefinitionLoader
+import com.anchor.app.runtime.AncPackageWidget
 
 internal object TaskRules {
     private val dayFormat = DateTimeFormatter.ISO_LOCAL_DATE
@@ -181,38 +185,63 @@ internal fun WidgetMetric(label: String, value: String, modifier: Modifier = Mod
 }
 
 
+private data class PackageWidgetInfo(
+    val placement: String,
+    val appId: String,
+    val appVersion: String,
+    val widgetId: String,
+    val title: String,
+    val description: String
+)
+
 @Composable
 internal fun WidgetArea(
     surface: String, db: TaskDatabase, tasks: List<TaskItem>, apps: List<InstalledApp>, tablet: Boolean,
     onOpenTasks: () -> Unit, onTaskComplete: (String) -> Unit, onOpenProductivity: () -> Unit
 ) {
+    val context = LocalContext.current
+    val dao = remember { AnchorDatabase.get(context).dao() }
     val scope = rememberCoroutineScope()
+    val packageWidgets = remember(apps, surface) {
+        apps.filter { it.androidSupport }.flatMap { app ->
+            runCatching { AncDefinitionLoader.load(context, app.id, app.version).widgets }
+                .getOrDefault(emptyList())
+                .mapNotNull { widget ->
+                    val widgetId = widget.optString("id", widget.optString("widget_id"))
+                    val widgetSurface = widget.optString("surface")
+                    if (widgetId.isBlank() || widgetSurface != surface) null else PackageWidgetInfo(
+                        placement = "${app.id}::$widgetId",
+                        appId = app.id,
+                        appVersion = app.version,
+                        widgetId = widgetId,
+                        title = widget.optString("title", widgetId),
+                        description = widget.optString("description", "")
+                    )
+                }
+        }
+    }
+    val allowed = remember(packageWidgets) { packageWidgets.map { it.placement }.toSet() }
     var placed by remember(surface) { mutableStateOf<List<String>>(emptyList()) }
     var loaded by remember(surface) { mutableStateOf(false) }
     var gallery by remember(surface) { mutableStateOf(false) }
-    val taskAppInstalled = apps.any { it.id == "task-tracker" && it.androidSupport }
-    LaunchedEffect(surface, taskAppInstalled) {
-        val saved = db.widgetLayout(surface)
-        val allowed = if (taskAppInstalled) setOf("today", "open-tasks") else emptySet()
-        placed = saved.filter { it in allowed }
+    LaunchedEffect(surface, allowed) {
+        placed = db.widgetLayout(surface).filter { it in allowed }
         loaded = true
     }
     fun save(next: List<String>) {
         placed = next
         scope.launch { db.saveWidgetLayout(surface, next) }
     }
-    val available = if (!taskAppInstalled) emptyList() else if (surface == "dashboard") listOf("today") else listOf("open-tasks")
+    val available = packageWidgets
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loaded) {
             val cells = placed + "__add__"
             cells.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { widget ->
+                    row.forEach { placement ->
                         Box(Modifier.weight(1f)) {
-                            when (widget) {
-                                "today" -> TasksTodayWidget(tasks, onOpenTasks, { save(placed - widget) }, Modifier.fillMaxWidth())
-                                "open-tasks" -> OpenTasksWidget(tasks, onTaskComplete, { save(placed - widget) }, Modifier.fillMaxWidth())
-                                "__add__" -> Surface(
+                            if (placement == "__add__") {
+                                Surface(
                                     modifier = Modifier.fillMaxWidth().height(210.dp).clickable { gallery = true },
                                     shape = RoundedCornerShape(18.dp), color = CardBg,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Muted.copy(alpha = .55f))
@@ -221,6 +250,26 @@ internal fun WidgetArea(
                                         verticalArrangement = Arrangement.Center) {
                                         Icon(Icons.Rounded.Add, null, tint = Muted, modifier = Modifier.size(27.dp))
                                         Text("Add widgets", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            } else {
+                                val item = available.firstOrNull { it.placement == placement }
+                                if (item != null) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 190.dp),
+                                        shape = RoundedCornerShape(18.dp), color = CardBg
+                                    ) {
+                                        Column {
+                                            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                Text(item.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f), maxLines = 1)
+                                                IconButton(onClick = { save(placed - placement) }, modifier = Modifier.size(28.dp)) {
+                                                    Icon(Icons.Rounded.Close, "Remove widget", tint = Muted, modifier = Modifier.size(15.dp))
+                                                }
+                                            }
+                                            AncPackageWidget(context, item.appId, item.appVersion, item.widgetId, dao)
+                                        }
                                     }
                                 }
                             }
@@ -232,29 +281,40 @@ internal fun WidgetArea(
         }
     }
     if (gallery) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { gallery = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxWidth(if (tablet) .7f else .94f), shape = RoundedCornerShape(20.dp), color = CardBg) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { gallery = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxWidth(if (tablet) .7f else .94f),
+                shape = RoundedCornerShape(20.dp), color = CardBg) {
                 Column(Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Widget gallery", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("Widget gallery", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f))
                         IconButton(onClick = { gallery = false }) { Icon(Icons.Rounded.Close, "Close") }
                     }
-                    available.forEach { id ->
-                        val title = if (id == "today") "Tasks today" else "Open tasks"
-                        val description = if (id == "today") "Open and completed tasks today." else "Complete open tasks directly from Services."
-                        val isAdded = id in placed
-                        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (available.isEmpty()) {
+                        Text("No package widgets are available for this page yet.", color = Muted,
+                            modifier = Modifier.padding(vertical = 18.dp))
+                    }
+                    available.forEach { item ->
+                        val isAdded = item.placement in placed
+                        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(title, fontWeight = FontWeight.SemiBold)
-                                Text(description, color = Muted, fontSize = 11.sp)
+                                Text(item.title, fontWeight = FontWeight.SemiBold)
+                                Text(item.description.ifBlank { item.appId }, color = Muted, fontSize = 11.sp)
                             }
-                            TextButton(onClick = { save(if (isAdded) placed - id else placed + id) }) {
-                                Text(if (isAdded) "Remove" else "Add", color = if (isAdded) Red else Accent)
+                            TextButton(onClick = {
+                                save(if (isAdded) placed - item.placement else placed + item.placement)
+                            }) {
+                                Text(if (isAdded) "Remove" else "Add",
+                                    color = if (isAdded) Red else Accent)
                             }
                         }
                         HorizontalDivider(color = Line)
                     }
-                    TextButton(onClick = { gallery = false }, modifier = Modifier.align(Alignment.End)) { Text("Done") }
+                    TextButton(onClick = { gallery = false }, modifier = Modifier.align(Alignment.End)) {
+                        Text("Done")
+                    }
                 }
             }
         }
