@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -33,6 +34,7 @@ import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.docs.DocStore
+import com.anchor.app.testutil.Emulator
 import com.anchor.app.testutil.DOC_WRITER
 import com.anchor.app.testutil.HABITS
 import com.anchor.app.testutil.LocalTestHttpServer
@@ -95,7 +97,7 @@ class AnchorScreensTest {
         File(context.filesDir, "installed-apps.json").writeText(JSONArray()
             .put(app("task-tracker", "Tasks", true)).put(app("doc-writer", "Doc Writer", true))
             .put(app("focuslog", "FocusLog", false)).toString())
-        for ((id, name, descriptor) in listOf(Triple("doc-writer", "Doc Writer", DOC_WRITER), Triple("habits", "Habits", HABITS))) {
+        for ((id, name, descriptor) in listOf(Triple("doc-writer", "Doc Writer", DOC_WRITER), Triple("habits", "Habits", HABITS), Triple("wake-alarm", "Wake Alarm", JSONObject("""{"schema":1}""")))) {
             val file = File(context.cacheDir, "$id.anc").apply { writeBytes(testPackage(id, "1.0.0", name, JSONObject(descriptor.toString()))) }
             com.anchor.app.packages.PackageInstaller(context).install(android.net.Uri.fromFile(file))
         }
@@ -111,6 +113,8 @@ class AnchorScreensTest {
         put("habits", "habit", "h1", """{"name":"Read 20 minutes","created_at":"2026-01-01T08:00:00"}""")
         put("habits", "habit", "h2", """{"name":"Drink water","created_at":"2026-01-01T09:00:00"}""")
         for (back in 1L..5L) put("habits", "check", com.anchor.app.kit.KitMath.tickId("habits", "check", "h1", LocalDate.now().minusDays(back)), """{"item":"h1","day":"${LocalDate.now().minusDays(back)}","done":true}""")
+        for (back in 1L..5L) LocalDate.now().minusDays(back).let { day -> val at = day.atTime(6, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            put("wake-alarm", "wake", "wake$back", """{"day":"$day","alarm":"x","alarm_time":"06:30","scheduled_at":$at,"stopped_at":${if (back == 3L) null else at + back * 700_000},"result":"${if (back == 3L) "power_off" else "stopped"}","ring_seconds":${back * 130},"snoozes":${back % 3}}""") }
         val docs = DocStore(context, dao)
         val school = docs.saveFamily(null, "College", "#2F6BFF")
         docs.save("doc-1", LONG_DOCUMENT) { put("title", "Physics report").put("family_id", school).put("starred", true).put("pages", 4).put("preview", "The pendulum. We measured how the period of a pendulum depends on its length and compared it with the theory.") }
@@ -135,7 +139,7 @@ class AnchorScreensTest {
         .put("storage_path", "x/ab.anc").put("size_bytes", 48211).put("uploaded_at", "2026-12-23T10:00:00Z").put("versions", JSONArray().put(version)).put("mine", id == "habits")
 
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = rule.setContent {
-        val pixels = context.resources.displayMetrics.widthPixels
+        val pixels = androidx.compose.ui.platform.LocalView.current.rootView.width.takeIf { it > 0 } ?: androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels
         CompositionLocalProvider(LocalDensity provides Density(pixels / widthDp.toFloat(), fontScale)) {
             Box(Modifier.fillMaxSize().background(TopBarBg).statusBarsPadding()) { content() }
         }
@@ -146,11 +150,7 @@ class AnchorScreensTest {
     private fun picture(name: String) {
         rule.waitForIdle()
         Thread.sleep(500)
-        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val full = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
-        val small = Bitmap.createScaledBitmap(full.copy(Bitmap.Config.ARGB_8888, false), 480, 480 * full.height / full.width, true)
-        File(folder).mkdirs()
-        File(folder, "$name.jpg").outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 72, it) }
+        com.anchor.app.testutil.Emulator.picture(name)
     }
 
     private fun waitFor(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -243,6 +243,7 @@ class AnchorScreensTest {
         waitFor("Physics report"); picture("60-docs")
         tap("Physics report"); waitFor("Edit"); Thread.sleep(1500); picture("61-document")
         tap("Edit"); rule.waitUntil(10_000) { rule.onAllNodesWithText("Normal text ▾").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithText("Done").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(1200)
+        com.anchor.app.testutil.Emulator.clearErrorBoxes()
         for (letter in "Typed on the phone, twice. ") { InstrumentationRegistry.getInstrumentation().sendStringSync(letter.toString()); Thread.sleep(70) }
         Thread.sleep(700); picture("62-editing")
         fun text() = runBlocking { DocStore(context, dao).let { it.html(it.document("doc-1")!!) } }
@@ -279,6 +280,37 @@ class AnchorScreensTest {
             }
             assertEquals(pages, pdf.pageCount)
         }
+    }
+
+    @Test fun anAlarmIsMadeAndTurnedOff() {
+        showApp()
+        tap("Apps"); waitFor("Wake Alarm"); tap("Wake Alarm"); waitFor("New alarm"); picture("83-alarm-empty")
+        rule.onNodeWithText("New alarm").performScrollTo().performClick(); waitFor("Test it now")
+        rule.onNode(androidx.compose.ui.test.hasTestTag("Hour")).performScrollToIndex(6)
+        rule.onNode(androidx.compose.ui.test.hasTestTag("Minute")).performScrollToIndex(30)
+        rule.onNodeWithContentDescription("Name").performTextInput("College"); picture("84-alarm-form")
+        tap("Save"); rule.waitUntil(10_000) { runBlocking { dao.records("wake-alarm", "alarm") }.isNotEmpty() }
+        val saved = JSONObject(runBlocking { dao.records("wake-alarm", "alarm") }.single().payloadJson)
+        assertEquals("06:30", saved.getString("time")); assertEquals(5, saved.getJSONArray("weekdays").length())
+        val engine = com.anchor.app.alarm.AlarmEngine.get(context)
+        rule.waitUntil(10_000) { engine.next()?.first?.name == "College" }
+        picture("85-alarm-list")
+        rule.onNodeWithContentDescription("Alarm 06:30").performScrollTo().performClick()
+        rule.waitUntil(10_000) { engine.next() == null }
+    }
+
+    @Test fun tabletsShowDocumentsLikeThePc() {
+        Emulator.shell("wm size 2560x1600"); Emulator.shell("wm density 320")     // a tablet of 1280 x 800
+        Emulator.shell("settings put system accelerometer_rotation 0")
+        Thread.sleep(3000); Emulator.clearErrorBoxes(); rule.runOnUiThread { widthDp = 1280 }
+        try {
+        showApp()
+        tap("Apps"); waitFor("Doc Writer"); tap("Doc Writer"); waitFor("Physics report"); tap("Physics report")
+        waitFor("Edit"); waitFor("Outline"); waitFor("Experiment 2"); Thread.sleep(1500); picture("86-tablet-document")
+        rule.onNodeWithContentDescription("Zoom out").performClick(); waitFor("90%")
+        tap("Edit"); Thread.sleep(1500); picture("87-tablet-edit"); tap("Done"); tap("Family"); waitFor("College")
+        tapIcon("Back"); waitFor("New document"); tapIcon("Back"); tap("Dashboard"); waitFor("Add widgets"); picture("88-tablet-dashboard")
+        } finally { Emulator.shell("wm size reset"); Emulator.shell("wm density reset"); Thread.sleep(2500) }
     }
 
     @Test fun signInPage() {

@@ -8,7 +8,8 @@
 @font-face{font-family:Arial;font-style:italic;font-weight:700;src:url(arimo-latin-700-italic.woff2);unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:#E4E7EB}
-#stage{position:relative;margin:0 auto}
+#zoomer{position:relative;margin:0 auto}
+#stage{position:relative;margin:0 auto;transform-origin:0 0}
 #sheets{position:absolute;inset:0;pointer-events:none}
 .sheet{position:absolute;left:0;background:#fff;box-shadow:0 1px 5px rgba(20,25,30,.18)}
 .sheet i{position:absolute;font:12px/20px Arial,sans-serif;color:#6B717A;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

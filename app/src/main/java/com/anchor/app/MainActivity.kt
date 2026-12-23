@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         taskDb = TaskDatabase(this)
+        // A fresh start, not a rotation: also when Android kept the process after the app was swiped away.
+        AnchorAuth.get(this).let { if (savedInstanceState == null && it.untrusted) it.clearSession() }
         setContent {
             SideEffect {
                 window.decorView.setBackgroundColor(CanvasBg.toArgb())
