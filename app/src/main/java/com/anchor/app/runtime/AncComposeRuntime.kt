@@ -109,6 +109,11 @@ object AncDefinitionLoader {
         }
         return AncAppDefinition(appId, recordType, screens, widgets, json)
     }
+
+    fun canOpen(context: Context, appId: String, version: String): Boolean = runCatching {
+        val definition = load(context, appId, version)
+        definition.screens.any { screenNodes(it).length() > 0 }
+    }.getOrDefault(false)
 }
 
 @Composable
