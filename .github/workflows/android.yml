@@ -13,11 +13,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      ANCHOR_KEYSTORE_BASE64: ${{ secrets.ANCHOR_KEYSTORE_BASE64 }}
-      ANCHOR_KEYSTORE_PASSWORD: ${{ secrets.ANCHOR_KEYSTORE_PASSWORD }}
-      ANCHOR_KEY_ALIAS: ${{ secrets.ANCHOR_KEY_ALIAS }}
-      ANCHOR_KEY_PASSWORD: ${{ secrets.ANCHOR_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,11 +34,15 @@ jobs:
         run: gradle --no-daemon test
       - name: Run instrumentation tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners may not expose KVM. Current emulator
+          # releases require this opt-in to boot with software CPU emulation.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: gradle --no-daemon connectedDebugAndroidTest
       - name: Upload Room schemas
@@ -54,23 +53,8 @@ jobs:
           path: app/schemas
           if-no-files-found: error
           retention-days: 30
-      - name: Decode persistent release keystore
-        if: ${{ env.ANCHOR_KEYSTORE_BASE64 != '' && env.ANCHOR_KEYSTORE_PASSWORD != '' && env.ANCHOR_KEY_ALIAS != '' && env.ANCHOR_KEY_PASSWORD != '' }}
-        run: echo "$ANCHOR_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/anchor-release.jks"
-      - name: Build signed release APK
-        if: ${{ env.ANCHOR_KEYSTORE_BASE64 != '' && env.ANCHOR_KEYSTORE_PASSWORD != '' && env.ANCHOR_KEY_ALIAS != '' && env.ANCHOR_KEY_PASSWORD != '' }}
-        run: gradle --no-daemon assembleRelease
-        env:
-          ANCHOR_KEYSTORE_PATH: ${{ runner.temp }}/anchor-release.jks
-      - name: Upload signed release APK
-        if: ${{ env.ANCHOR_KEYSTORE_BASE64 != '' && env.ANCHOR_KEYSTORE_PASSWORD != '' && env.ANCHOR_KEY_ALIAS != '' && env.ANCHOR_KEY_PASSWORD != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ANCHOR-Android-${{ steps.app-version.outputs.name }}-release
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 30
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ANCHOR-Android-${{ steps.app-version.outputs.name }}
