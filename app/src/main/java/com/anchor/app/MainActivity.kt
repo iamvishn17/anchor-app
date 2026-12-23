@@ -76,6 +76,7 @@ import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.RecordEntity
+import com.anchor.app.data.local.PackageStateEntity
 import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.data.sync.AnchorSyncScheduler
 import com.anchor.app.data.sync.AnchorSyncEngine
@@ -293,12 +294,17 @@ class TaskDatabase(context: android.content.Context) {
     suspend fun registerInstalledApp(app: InstalledApp, auth: AnchorAuth) {
         val account = auth.accountId() ?: throw IllegalStateException("Sign in before syncing installed apps.")
         val storagePath = "$account/${app.sha256}.anc"
-        auth.uploadPackage(storagePath, File(app.packagePath).readBytes())
-        val payload = JSONObject().put("app_id", app.id).put("name", app.name).put("version", app.version)
-            .put("sha256", app.sha256).put("storage_path", storagePath).put("signer", app.signer)
-            .put("platforms", JSONArray(app.platforms)).put("installed", true)
-        val recordId = AnchorIds.installedAppRecordId(app.id)
-        dao.saveLocalChange(RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()), "upsert")
+        dao.putPackageState(
+            PackageStateEntity(
+                appId = app.id,
+                version = app.version,
+                sha256 = app.sha256,
+                localPath = app.packagePath,
+                storagePath = storagePath,
+                state = "publish_pending",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
     suspend fun unregisterApp(appId: String) {
         val recordId = AnchorIds.installedAppRecordId(appId)
