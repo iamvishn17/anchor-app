@@ -101,6 +101,37 @@ interface AnchorDao {
     @Query("UPDATE records SET sync_state='failed', last_error=:error WHERE app_id=:app AND record_type=:type AND id=:id")
     suspend fun markFailed(app: String, type: String, id: String, error: String)
 
+    @Transaction
+    suspend fun acknowledgeOperation(
+        opId: String, app: String, type: String, id: String, version: Long, seq: Long
+    ) {
+        deleteOutbox(opId)
+        val local = record(app, type, id) ?: return
+        val stillPending = hasPendingFor(app, type, id)
+        putRecord(local.copy(
+            version = version,
+            serverSeq = seq,
+            syncState = if (stillPending) "pending" else "synced",
+            lastError = if (stillPending) local.lastError else null
+        ))
+    }
+
+    @Transaction
+    suspend fun applyServerRecord(remote: RecordEntity) {
+        val pending = hasPendingFor(remote.appId, remote.recordType, remote.id)
+        if (pending) {
+            updateServerVersion(remote.appId, remote.recordType, remote.id, remote.version, remote.serverSeq)
+        } else {
+            putRecord(remote)
+        }
+    }
+
+    @Transaction
+    suspend fun applySupersededOperation(opId: String, remote: RecordEntity?) {
+        deleteOutbox(opId)
+        if (remote != null) applyServerRecord(remote)
+    }
+
     @Query("SELECT COUNT(*) FROM records WHERE app_id=:app AND record_type=:type AND deleted=0")
     suspend fun countRecords(app: String, type: String): Int
 
