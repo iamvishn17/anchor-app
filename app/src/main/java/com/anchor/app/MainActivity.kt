@@ -941,14 +941,12 @@ private fun AppsScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val canOpen = app.id == "task-tracker" || (app.androidSupport &&
                                 com.anchor.app.runtime.AncDefinitionLoader.canOpen(context, app.id, app.version))
-                            Text(
-                                when {
-                                    canOpen -> "Installed"
-                                    app.androidSupport -> "Needs a newer ANCHOR"
-                                    else -> "Runs on Windows"
-                                },
-                                color = Muted, fontSize = 9.sp, maxLines = 1
-                            )
+                            if (!canOpen) {
+                                Text(
+                                    if (app.androidSupport) "Needs a newer ANCHOR" else "Runs on Windows",
+                                    color = Muted, fontSize = 9.sp, maxLines = 1
+                                )
+                            }
                         }
                     }
                     repeat(columns - rowApps.size) { Spacer(Modifier.weight(1f)) }
