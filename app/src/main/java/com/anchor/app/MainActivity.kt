@@ -455,6 +455,17 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var serverDraft by remember { mutableStateOf(auth.serverUrl()) }
     var keyDraft by remember { mutableStateOf(auth.apiKey()) }
     var syncRunning by remember { mutableStateOf(false) }
+    var networkAvailable by remember { mutableStateOf(isNetworkAvailable(context)) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { networkAvailable = true }
+            override fun onLost(network: android.net.Network) { networkAvailable = isNetworkAvailable(context) }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
+    }
+
     val syncStatus = when {
         syncRunning -> "Syncing"
         !networkAvailable -> "Offline"
@@ -492,17 +503,6 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 manualSync(showResult = false)
             }
         }
-    }
-
-    var networkAvailable by remember { mutableStateOf(isNetworkAvailable(context)) }
-    DisposableEffect(context) {
-        val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) { networkAvailable = true }
-            override fun onLost(network: android.net.Network) { networkAvailable = isNetworkAvailable(context) }
-        }
-        manager.registerDefaultNetworkCallback(callback)
-        onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
