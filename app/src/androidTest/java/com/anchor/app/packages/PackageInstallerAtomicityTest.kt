@@ -1,5 +1,8 @@
 package com.anchor.app.packages
 
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.runner.RunWith
+
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
@@ -15,6 +18,7 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+@RunWith(AndroidJUnit4::class)
 class PackageInstallerAtomicityTest {
     @Test
     fun rejectedUpdateLeavesThePreviouslyInstalledVersionIntact() = runBlocking {
