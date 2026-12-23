@@ -86,24 +86,25 @@ private fun ScoreGauge(score: Double?, modifier: Modifier = Modifier) {
     }
 }
 
-/** The two permanent Dashboard tiles. */
-@Composable
-internal fun ProductivityTiles(report: ProductivityReport?, gap: Int, onOpen: () -> Unit) {
-    val today = LocalDate.now()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
-        TileFrame("Productivity", "Last 7 days", Modifier.weight(1f), onClick = onOpen, scroll = false) {
+/** The two permanent Dashboard tiles. They stand in the same grid as all others. */
+internal fun productivityTiles(report: ProductivityReport?, onOpen: () -> Unit): List<@Composable (Modifier) -> Unit> = listOf(
+    { modifier ->
+        val today = LocalDate.now()
+        TileFrame("Productivity", "Last 7 days", modifier, onClick = onOpen, scroll = false) {
             if (report != null) ScoreBars(report, (6L downTo 0L).map { today.minusDays(it) }, today, Modifier.weight(1f))
         }
-        val total = remember(report, today) { report?.day(today) }
+    },
+    { modifier ->
+        val total = remember(report, LocalDate.now()) { report?.day(LocalDate.now()) }
         val apps = total?.apps?.count { it.part != null } ?: 0
-        TileFrame("Today's score", if (apps == 0) "All your apps" else "From $apps ${if (apps == 1) "app" else "apps"}", Modifier.weight(1f), onClick = onOpen, scroll = false) {
+        TileFrame("Today's score", if (apps == 0) "All your apps" else "From $apps ${if (apps == 1) "app" else "apps"}", modifier, onClick = onOpen, scroll = false) {
             if (total != null) {
                 ScoreGauge(total.score, Modifier.fillMaxWidth().weight(1f))
                 if (total.score == null) Text("Nothing scored yet", Modifier.align(Alignment.CenterHorizontally), color = Muted, fontSize = 12.sp, maxLines = 1)
             }
         }
     }
-}
+)
 
 @Composable
 internal fun ProductivityScreen(db: TaskDatabase, report: ProductivityReport?, tablet: Boolean, onChanged: () -> Unit) {

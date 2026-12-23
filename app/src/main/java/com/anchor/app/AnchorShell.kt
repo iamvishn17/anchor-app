@@ -100,6 +100,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
 
     var section by rememberSaveable { mutableStateOf(Section.DASHBOARD) }
     var openPage by rememberSaveable { mutableStateOf<String?>(null) }
+    var untrusted by remember { mutableStateOf(auth.untrusted) }
     var showDrawer by remember { mutableStateOf(false) }
     var showSync by remember { mutableStateOf(false) }
     var unsentAtSignOut by remember { mutableStateOf<Int?>(null) }
@@ -112,6 +113,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
     var taskVersion by remember { mutableIntStateOf(0) }
     val accountApps by remember { AccountApps.observe(dao) }.collectAsState(initial = emptyList())
     val catalog = remember(apps) { apps.associate { it.id to AppCatalog.find(context, it) } }
+    LaunchedEffect(apps) { withContext(Dispatchers.IO) { AppCatalog.refreshAll(context.applicationContext, dao) } }
     val report by remember(apps) { ProductivitySource(context.applicationContext, dao).observe(apps) }.collectAsState(initial = null)
     val market = remember { Market(context.applicationContext, auth) }
     var installing by remember { mutableStateOf<String?>(null) }
@@ -249,12 +251,9 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
                         })
                     else -> PageFrame(tablet) {
                         val gap = if (tablet) 18 else 12
-                        if (activeSection == Section.DASHBOARD) {
-                            ProductivityTiles(report, gap) { open(PRODUCTIVITY) }
-                            Spacer(Modifier.height(gap.dp))
-                        }
                         WidgetArea(if (activeSection == Section.DASHBOARD) "dashboard" else "services", taskDb, apps, catalog, host.on(tablet),
-                            columns = if (tablet) 4 else 2, gap = gap)
+                            columns = if (tablet) 4 else 2, gap = gap,
+                            first = if (activeSection == Section.DASHBOARD) productivityTiles(report) { open(PRODUCTIVITY) } else emptyList())
                     }
                 }
             }
@@ -268,7 +267,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
         }
         AnimatedVisibility(showDrawer, Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally { it }, exit = slideOutHorizontally { it }) {
-            AccountDrawer(displayName, email,
+            AccountDrawer(displayName, email, untrusted, onUntrusted = { on -> untrusted = on; auth.untrusted = on },
                 onSettings = { showDrawer = false; open(SETTINGS) },
                 onSignOut = { showDrawer = false; scope.launch { unsentAtSignOut = withContext(Dispatchers.IO) { dao.pendingCount() } } })
         }
@@ -383,7 +382,7 @@ private fun SectionTabs(section: Section, onSelect: (Section) -> Unit, modifier:
 }
 
 @Composable
-private fun AccountDrawer(name: String, email: String, onSettings: () -> Unit, onSignOut: () -> Unit) {
+private fun AccountDrawer(name: String, email: String, untrusted: Boolean, onUntrusted: (Boolean) -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
     Surface(Modifier.fillMaxHeight().widthIn(max = 300.dp).fillMaxWidth(.82f)
         .clickable(remember { MutableInteractionSource() }, indication = null) {},
         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp), color = CardBg) {
@@ -398,6 +397,11 @@ private fun AccountDrawer(name: String, email: String, onSettings: () -> Unit, o
             }
             Spacer(Modifier.height(20.dp))
             DrawerRow("Settings", Ink, onSettings)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Untrusted device", Modifier.weight(1f), color = Ink, fontSize = 16.sp)
+                com.anchor.app.alarm.AnchorSwitch(untrusted, "Untrusted device", onUntrusted)
+            }
+            if (untrusted) Text("When you close ANCHOR on this device you are signed out. The next time it asks for your password. Alarms still ring.", Modifier.padding(horizontal = 20.dp), color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             DrawerRow("Sign out", ErrorText, onSignOut)
         }
     }

@@ -22,6 +22,8 @@ internal suspend fun clearLocalData(app: Context, dao: AnchorDao) {
     dao.clearSyncState()
     dao.clearPackageStates()
     File(app.filesDir, "installed-apps.json").delete()
+    // With no app installed any more, everything that works in the background stops.
+    com.anchor.app.AppCatalog.refreshAll(app, dao)
     File(app.filesDir, "extensions").deleteRecursively()
     File(app.filesDir, "packages").deleteRecursively()
     File(app.filesDir, "doc-images").deleteRecursively()

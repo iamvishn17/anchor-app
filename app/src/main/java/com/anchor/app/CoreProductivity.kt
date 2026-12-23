@@ -65,7 +65,8 @@ private data class PlacedWidget(val app: InstalledApp, val native: NativeApp, va
 
 @Composable
 internal fun WidgetArea(
-    surface: String, db: TaskDatabase, apps: List<InstalledApp>, catalog: Map<String, NativeApp?>, host: AppHost, columns: Int, gap: Int
+    surface: String, db: TaskDatabase, apps: List<InstalledApp>, catalog: Map<String, NativeApp?>, host: AppHost, columns: Int, gap: Int,
+    first: List<@Composable (Modifier) -> Unit> = emptyList()
 ) {
     val scope = rememberCoroutineScope()
     val available = remember(apps, catalog, surface) {
@@ -77,15 +78,14 @@ internal fun WidgetArea(
     fun change(item: PlacedWidget, add: Boolean) {
         scope.launch { db.changeWidgetPlacement(surface, item.app.id, item.spec.id, add); host.changed() }
     }
-    if (stored == null) return
+    val cells: List<@Composable (Modifier) -> Unit> = if (stored == null) first else first +
+        placed.map { item -> { modifier: Modifier -> key(item.placement) { TileFrame(item.spec.title, item.app.name, modifier,
+            onClick = { host.open(item.app.id, null) }, onRemove = { change(item, false) }) { item.native.Widget(item.spec.id, host) } } } } +
+        { modifier: Modifier -> AddWidgetTile(modifier) { gallery = true } }
     Column(verticalArrangement = Arrangement.spacedBy(gap.dp)) {
-        (placed + null).chunked(columns).forEach { row ->
+        cells.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
-                row.forEach { item ->
-                    if (item == null) AddWidgetTile(Modifier.weight(1f)) { gallery = true }
-                    else TileFrame(item.spec.title, item.app.name, Modifier.weight(1f),
-                        onClick = { host.open(item.app.id, null) }, onRemove = { change(item, false) }) { item.native.Widget(item.spec.id, host) }
-                }
+                row.forEach { cell -> cell(Modifier.weight(1f)) }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }

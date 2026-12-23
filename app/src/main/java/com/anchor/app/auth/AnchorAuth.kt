@@ -24,7 +24,8 @@ class AnchorAuth(context: Context) {
         private const val DEFAULT_PUBLISHABLE_KEY = "sb_publishable_Jm_k3ZXrVlqeexSr4xi0aA_5hq2Siao"
         @Volatile private var INSTANCE: AnchorAuth? = null
         fun get(context: Context): AnchorAuth = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: AnchorAuth(context.applicationContext).also { INSTANCE = it }
+            // On an untrusted device every new start of the app begins signed out. The data on it stays.
+            INSTANCE ?: AnchorAuth(context.applicationContext).also { INSTANCE = it; if (it.untrusted) it.clearSession() }
         }
     }
     private val app = context.applicationContext
@@ -51,6 +52,10 @@ class AnchorAuth(context: Context) {
     @Volatile private var sessionExpired = false
     private val mutableAccountState = MutableStateFlow(secure.getString("account_id", null))
     val accountState: StateFlow<String?> = mutableAccountState.asStateFlow()
+
+    var untrusted: Boolean
+        get() = prefs.getBoolean("untrusted_device", false)
+        set(value) { prefs.edit().putBoolean("untrusted_device", value).apply() }
 
     fun serverUrl(): String = prefs.getString("supabase_url", DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
     fun apiKey(): String = secure.getString("supabase_publishable_key", DEFAULT_PUBLISHABLE_KEY) ?: DEFAULT_PUBLISHABLE_KEY

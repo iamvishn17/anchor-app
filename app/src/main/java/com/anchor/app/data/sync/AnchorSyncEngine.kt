@@ -35,6 +35,7 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
         pull(state)
         // Neither of these may make a sync fail.
         runCatching { com.anchor.app.market.AccountApps.removeUninstalled(context.applicationContext, dao) }
+        runCatching { com.anchor.app.AppCatalog.refreshAll(context.applicationContext, dao) }
         runCatching { com.anchor.app.market.Market(context.applicationContext, auth).share() }
         Unit
     }

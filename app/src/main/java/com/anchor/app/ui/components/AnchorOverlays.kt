@@ -46,11 +46,10 @@ internal fun AnchorPanel(
         SideEffect {
             window?.setDimAmount(0f)
             window?.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
-            // Lets the dark layer reach behind the status bar.
             if (window != null && android.os.Build.VERSION.SDK_INT >= 30) window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0      // the dark layer also covers the status bar
             }
-            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
         }
         val outside = remember { MutableInteractionSource() }
         val inside = remember { MutableInteractionSource() }

@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.anchor.app.alarm.WakeAlarmApp
 import com.anchor.app.data.local.AnchorDao
 import com.anchor.app.docs.DocWriterApp
 import com.anchor.app.kit.KitApp
@@ -47,11 +48,18 @@ internal interface NativeApp {
     val score: ScoreRule? get() = null
     @Composable fun Screen(host: AppHost, request: String?)
     @Composable fun Widget(id: String, host: AppHost) {}
+    /** Called after every sync and every change of the installed apps, for apps that work while ANCHOR is closed. */
+    suspend fun refresh(context: Context, dao: AnchorDao, installed: Boolean) {}
 }
 
 /** Finds how an installed app opens: built in, from the app kit, or with the older schema 2 layout. */
 internal object AppCatalog {
-    private val builtIn: Map<String, NativeApp> = listOf(TaskTrackerApp, DocWriterApp).associateBy { it.id }
+    private val builtIn: Map<String, NativeApp> = listOf(TaskTrackerApp, DocWriterApp, WakeAlarmApp).associateBy { it.id }
+
+    suspend fun refreshAll(context: Context, dao: AnchorDao) {
+        val here = loadApps(context).filter { it.androidSupport }.map { it.id }.toSet()
+        builtIn.values.forEach { app -> runCatching { app.refresh(context, dao, app.id in here) } }
+    }
 
     fun find(context: Context, app: InstalledApp): NativeApp? {
         builtIn[app.id]?.let { return it }
