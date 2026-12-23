@@ -201,7 +201,10 @@ internal class DocSession(private val context: Context, private val store: DocSt
         if (firstChange == 0L) firstChange = now
         timer?.cancel()
         // 1.5 seconds after the last change, and at least every 15 seconds.
-        timer = savingScope.launch { delay(minOf(1500L, (firstChange + 15_000 - now).coerceAtLeast(0))); save() }
+        timer = savingScope.launch { delay(minOf(1500L, (firstChange + 15_000 - now).coerceAtLeast(0)))
+            // A job of its own: the next letter stops the timer, and must never stop a save that has begun.
+            savingScope.launch { save() }
+        }
     }
 
     fun rename(text: String) { title = store.cleanTitle(text); touched() }
@@ -213,7 +216,7 @@ internal class DocSession(private val context: Context, private val store: DocSt
     suspend fun save(): Unit = withContext(Dispatchers.Main.immediate) {
         lock.withLock {
             if (!dirty || conflict != null || !ready) return@withContext
-            timer?.cancel(); firstChange = 0; dirty = false; saving = true
+            firstChange = 0; dirty = false; saving = true
             val data = collect()
             if (data == null) { dirty = true; saving = false; return@withContext }
             try {
