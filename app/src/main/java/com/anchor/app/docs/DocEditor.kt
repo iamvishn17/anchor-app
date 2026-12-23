@@ -160,14 +160,14 @@ internal class DocSession(private val context: Context, private val store: DocSt
 
     // ---------- opening ----------
 
-    suspend fun open(): Boolean {
-        val doc = store.document(id) ?: return false
+    suspend fun open(): Boolean = withContext(Dispatchers.Main.immediate) {
+        val doc = store.document(id) ?: return@withContext false
         val html = withContext(Dispatchers.Default) { store.html(doc) }
         take(doc); show(html)
-        return true
+        true
     }
 
-    fun openNew(html: String) { state = "New"; show(html) }
+    suspend fun openNew(html: String) = withContext(Dispatchers.Main.immediate) { state = "New"; show(html) }
 
     private fun take(doc: DocInfo) { base = doc; title = doc.title; family = doc.family; starred = doc.starred; setup = DocPage.read(doc.payload); if (!dirty) state = "Saved" }
 
@@ -179,15 +179,19 @@ internal class DocSession(private val context: Context, private val store: DocSt
     }
 
     /** Follows changes that arrive from another device while nothing here is unsaved. */
-    suspend fun arrived(doc: DocInfo?) {
-        val mine = base ?: return
-        if (doc == null || saving || dirty || conflict != null) return
-        if (doc.updatedAt == mine.updatedAt) { take(doc); return }
-        val html = try { store.html(doc) } catch (_: IncompleteDocument) { return }
-        take(doc); show(html)
+    suspend fun arrived(doc: DocInfo?) = withContext(Dispatchers.Main.immediate) {
+        val mine = base ?: return@withContext
+        if (doc == null || saving || dirty || conflict != null) return@withContext
+        if (doc.updatedAt == mine.updatedAt) { take(doc); return@withContext }
+        val html = try { store.html(doc) } catch (_: IncompleteDocument) { return@withContext }
+        if (!dirty && !saving) { take(doc); show(html) }
     }
 
-    suspend fun switchView() { val html = collect()?.optString("html") ?: return; keep(); textView = !textView; show(html) }
+    suspend fun switchView() = withContext(Dispatchers.Main.immediate) {
+        save()
+        val html = collect()?.optString("html") ?: return@withContext
+        textView = !textView; show(html)
+    }
 
     // ---------- saving ----------
 
@@ -206,15 +210,15 @@ internal class DocSession(private val context: Context, private val store: DocSt
         web.evaluateJavascript("DW.collect()") { answer ->
             next.resume(runCatching { JSONObject(JSONTokener(answer).nextValue() as String) }.getOrNull()) } } }
 
-    suspend fun save() {
+    suspend fun save(): Unit = withContext(Dispatchers.Main.immediate) {
         lock.withLock {
-            if (!dirty || conflict != null || !ready) return
+            if (!dirty || conflict != null || !ready) return@withContext
             timer?.cancel(); firstChange = 0; dirty = false; saving = true
             val data = collect()
-            if (data == null) { dirty = true; saving = false; return }
+            if (data == null) { dirty = true; saving = false; return@withContext }
             try {
                 val stored = store.document(id)
-                if (base != null && stored != null && stored.updatedAt != base!!.updatedAt) { conflict = data; dirty = true; return }
+                if (base != null && stored != null && stored.updatedAt != base!!.updatedAt) { conflict = data; dirty = true; return@withContext }
                 keepAs(id, data)
                 store.addWords(data.optInt("typed"))
                 if (!dirty) state = "Saved"
@@ -222,8 +226,6 @@ internal class DocSession(private val context: Context, private val store: DocSt
             } catch (e: Exception) { dirty = true; state = "Could not be saved: ${e.message}" } finally { saving = false }
         }
     }
-
-    private suspend fun keep() = save()
 
     private suspend fun keepAs(target: String, data: JSONObject, name: String = title) {
         val done = withContext(Dispatchers.Default) { store.save(target, data.getString("html"), id) {
@@ -234,8 +236,8 @@ internal class DocSession(private val context: Context, private val store: DocSt
         if (target == id) { base = done; title = done.title }
     }
 
-    suspend fun resolve(choice: String) {
-        val data = conflict ?: return
+    suspend fun resolve(choice: String) = withContext(Dispatchers.Main.immediate) {
+        val data = conflict ?: return@withContext
         when (choice) {
             "mine" -> keepAs(id, data)
             "both" -> { keepAs(UUID.randomUUID().toString(), data, title.take(110) + " (this phone)"); reload() }
@@ -267,7 +269,7 @@ internal class DocSession(private val context: Context, private val store: DocSt
     }
 
     /** The same sheets as on the screen, as a PDF with real text. */
-    suspend fun pdf(): File {
+    suspend fun pdf(): File = withContext(Dispatchers.Main.immediate) {
         val size = withTimeoutOrNull(10_000) { suspendCancellableCoroutine<JSONObject?> { next -> web.evaluateJavascript("DW.print(true)") { a -> next.resume(runCatching { JSONObject(JSONTokener(a).nextValue() as String) }.getOrNull()) } } }
             ?: throw IllegalStateException("The document is not ready yet.")
         try {
@@ -283,7 +285,7 @@ internal class DocSession(private val context: Context, private val store: DocSt
                 PdfWriter.write(web.createPrintDocumentAdapter(name), attributes, target) { error -> runCatching { target.close() }; if (next.isActive) next.resume(error.orEmpty()) }
             } } ?: "It took too long."
             check(problem.isEmpty()) { problem }
-            return file
+            file
         } finally { js("DW.print(false)") }
     }
 }

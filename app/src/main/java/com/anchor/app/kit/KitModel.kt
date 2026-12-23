@@ -106,7 +106,7 @@ internal object KitMath {
 
     /** Fills "{field}" with a record's values. */
     fun fill(template: String, data: JSONObject): String =
-        Regex("\\{([a-z0-9_]+)}").replace(template) { show(data.opt(it.groupValues[1])) }.trim()
+        Regex("\\{([A-Za-z0-9_]+)\\}").replace(template) { show(data.opt(it.groupValues[1])) }.trim()
 
     fun matches(where: JSONObject?, data: JSONObject, today: LocalDate): Boolean = where == null || where.keys().asSequence().all { key ->
         val wanted = where.opt(key)
