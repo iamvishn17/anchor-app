@@ -42,10 +42,17 @@ jobs:
         with:
           api-level: 35
           target: google_apis
+          profile: pixel_6
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: gradle --no-daemon connectedDebugAndroidTest
+      - name: Print screenshots
+        if: always()
+        run: |
+          find app/build/outputs/connected_android_test_additional_output -name '*.jpg' 2>/dev/null | sort | while read -r f; do
+            echo "IMG-BEGIN $(basename "$f")"; base64 -w 3000 "$f"; echo "IMG-END"
+          done
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -54,6 +61,7 @@ jobs:
           path: |
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
+            app/build/outputs/connected_android_test_additional_output
           if-no-files-found: ignore
           retention-days: 14
       - name: Upload Room schemas

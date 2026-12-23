@@ -1,27 +1,59 @@
 package com.anchor.app
 
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.anchor.app.ui.components.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-private val localDateSaver = androidx.compose.runtime.saveable.Saver<java.time.LocalDate, String>(
-    save = { it.toString() },
-    restore = { java.time.LocalDate.parse(it) }
-)
+private val priorities = listOf("Low", "Normal", "High")
 
 @Composable
-internal fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChanged: () -> Unit, onBack: () -> Unit) {
+private fun TasksWeekGraph(tasks: List<TaskItem>, start: LocalDate, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
+    val days = TaskRules.weekDays(start)
+    val counts = days.map { TaskRules.completed(tasks, it.toString()).size }
+    val peak = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        days.forEachIndexed { index, day ->
+            val chosen = day == selected
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onSelect(day) },
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(counts[index].toString(), fontSize = 12.sp, color = if (chosen) Ink else Muted, maxLines = 1)
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.fillMaxWidth(.78f).height((counts[index].toFloat() / peak * 82f).coerceAtLeast(3f).dp)
+                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                        .background(if (chosen) Accent else if (counts[index] > 0) BarFilled else BarEmpty))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(day.dayOfWeek.name.take(1), fontSize = 11.sp, color = if (chosen) Ink else Muted, maxLines = 1)
+                Text(day.dayOfMonth.toString(), fontSize = 11.sp, color = if (chosen) Ink else Muted, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChanged: () -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     var due by rememberSaveable { mutableStateOf("") }
     var priority by rememberSaveable { mutableIntStateOf(1) }
@@ -29,166 +61,121 @@ internal fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onCha
     var validation by remember { mutableStateOf<String?>(null) }
     var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
     var windowStart by rememberSaveable(stateSaver = localDateSaver) { mutableStateOf(TaskRules.weekStart()) }
-    var selectedDay by rememberSaveable(stateSaver = localDateSaver) { mutableStateOf(java.time.LocalDate.now()) }
-    var showDatePanel by rememberSaveable { mutableStateOf(false) }
-    var dateDraft by rememberSaveable { mutableStateOf(windowStart.toString()) }
+    var selectedDay by rememberSaveable(stateSaver = localDateSaver) { mutableStateOf(LocalDate.now()) }
+    var showWeek by rememberSaveable { mutableStateOf(false) }
+    var showDue by rememberSaveable { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<TaskItem?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(revision) { tasks = db.all() }
     val today = TaskRules.today()
-    val open = tasks.filter { it.status != "done" }
-    val overdue = TaskRules.overdue(tasks)
-    val done = tasks.count { it.status == "done" }
-    val weekEnd = windowStart.plusDays(6)
+    fun add() {
+        scope.launch {
+            try {
+                db.add(title, due, priority)
+                title = ""; due = ""; validation = null
+                tasks = db.all()
+                onChanged()
+            } catch (e: Exception) { validation = e.message ?: "The task could not be added." }
+        }
+    }
     PageFrame(tablet) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
-            Column {
-                Text("Tasks", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text("See what you finished each day. Select a day to inspect its tasks.", color = Muted, fontSize = 12.sp)
-            }
+        AnchorCard {
+            AnchorTextField(title, { title = it; validation = null }, "New task", placeholder = "What needs doing?", onDone = { add() })
+            Spacer(Modifier.height(10.dp))
+            AnchorPickField("Due", due.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it).format(shortDate) } ?: "No date", { showDue = true })
+            Spacer(Modifier.height(10.dp))
+            Text("Priority", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(5.dp))
+            AnchorSegments(priorities.mapIndexed { index, label -> index to label }, priority, { priority = it })
+            validation?.let { Spacer(Modifier.height(8.dp)); Text(it, color = ErrorText, fontSize = 13.sp) }
+            Spacer(Modifier.height(12.dp))
+            AnchorButton("Add task", { add() }, Modifier.fillMaxWidth())
         }
-        Spacer(Modifier.height(14.dp))
-        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(17.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MiniMetric("Open", tasks.count { it.status != "done" }, Modifier.weight(1f).fillMaxHeight())
+            MiniMetric("Overdue", TaskRules.overdue(tasks), Modifier.weight(1f).fillMaxHeight())
+            MiniMetric("Done", tasks.count { it.status == "done" }, Modifier.weight(1f).fillMaxHeight())
+        }
+        Spacer(Modifier.height(12.dp))
+        AnchorCard {
+            AnchorSegments(listOf("Open" to "Open", "Done" to "Done", "All" to "All"), filter, { filter = it })
+            Spacer(Modifier.height(6.dp))
+            val shown = tasks.filter { filter == "All" || (filter == "Open") == (it.status != "done") }
+                .sortedWith(compareBy<TaskItem> { if (it.status == "done") 1 else 0 }.thenBy { it.due ?: "9999-12-31" }.thenByDescending { it.priority })
+            if (shown.isEmpty()) Text(if (filter == "Open") "No open tasks." else "Nothing here yet.", color = Muted, fontSize = 14.sp,
+                modifier = Modifier.padding(vertical = 20.dp))
+            shown.forEachIndexed { index, task ->
+                if (index > 0) HorizontalDivider(color = Line)
+                val late = task.due != null && task.due < today && task.status != "done"
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Completed tasks", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${windowStart.format(java.time.format.DateTimeFormatter.ofPattern("dd MMM"))} – ${weekEnd.format(java.time.format.DateTimeFormatter.ofPattern("dd MMM"))}", color = Muted, fontSize = 11.sp)
+                        Text(task.title, color = if (task.status == "done") Muted else Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        val state = when (task.status) { "todo" -> "To do"; "doing" -> "In progress"; else -> "Done" }
+                        val date = task.due?.let { runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("d MMM")) }.getOrDefault(it) }
+                        Text(listOfNotNull(state, priorities[task.priority.coerceIn(0, 2)], date?.let { if (late) "Overdue $it" else "Due $it" })
+                            .joinToString(" · "), color = if (late) ErrorText else Muted, fontSize = 12.sp)
                     }
-                    TextButton(onClick = { windowStart = TaskRules.weekStart(); selectedDay = java.time.LocalDate.now() }) { Text("This week", fontSize = 11.sp) }
-                    TextButton(onClick = { dateDraft = windowStart.toString(); showDatePanel = true }) { Text("Change dates", fontSize = 11.sp) }
-                }
-                Spacer(Modifier.height(12.dp))
-                TasksWeekGraph(tasks, windowStart, selectedDay) { selectedDay = it }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(17.dp)) {
-                Text("Completed on ${selectedDay.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, dd MMMM"))}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                val completed = TaskRules.completed(tasks, selectedDay.toString())
-                if (completed.isEmpty()) Text("No tasks completed on this day.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 15.dp))
-                completed.forEach { task ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = Green, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(9.dp))
-                        Text(task.title, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        Text(task.finishedAt?.drop(11)?.take(5) ?: "", fontSize = 11.sp, color = Muted)
-                    }
+                    AnchorButton(when (task.status) { "todo" -> "Start"; "doing" -> "Finish"; else -> "Reopen" },
+                        { scope.launch { db.advance(task.id, task.status); tasks = db.all(); onChanged() } }, kind = ButtonKind.Secondary)
+                    IconButton(onClick = { deleteTarget = task }) { Icon(Icons.Rounded.DeleteOutline, "Delete ${task.title}", tint = Muted) }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
-        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(17.dp)) {
-                Text("New task", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(title, { title = it; validation = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("What needs doing?") })
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(due, { due = it; validation = null }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("Due YYYY-MM-DD") })
-                    var expanded by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(onClick = { expanded = true }) { Text(listOf("Low", "Normal", "High")[priority]) }
-                        DropdownMenu(expanded, { expanded = false }) {
-                            listOf("Low", "Normal", "High").forEachIndexed { i, label ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = { priority = i; expanded = false })
-                            }
-                        }
-                    }
+        AnchorCard {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.Center) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text("Completed", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    val short = DateTimeFormatter.ofPattern("d MMM")
+                    Text("${windowStart.format(short)} – ${windowStart.plusDays(6).format(short)}", color = Muted, fontSize = 12.sp)
                 }
-                if (validation != null) Text(validation!!, color = Red, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    scope.launch {
-                        try {
-                            db.add(title, due, priority)
-                            title = ""; due = ""; validation = null
-                            onChanged()
-                        } catch (e: Exception) { validation = e.message ?: "Could not add task." }
-                    }
-                }, modifier = Modifier.align(Alignment.End), shape = RoundedCornerShape(999.dp)) { Text("Add task") }
+                Row {
+                    if (windowStart != TaskRules.weekStart()) AnchorButton("This week",
+                        { windowStart = TaskRules.weekStart(); selectedDay = LocalDate.now() }, kind = ButtonKind.Quiet)
+                    AnchorButton("Change", { showWeek = true }, kind = ButtonKind.Secondary)
+                }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiniMetric("Open", open.size.toString(), Modifier.weight(1f))
-            MiniMetric("Overdue", overdue.toString(), Modifier.weight(1f))
-            MiniMetric("Done", done.toString(), Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(14.dp))
-        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(17.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("All tasks", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    listOf("Open", "Done", "All").forEach { item ->
-                        TextButton(onClick = { filter = item }, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                            Text(item, color = if (filter == item) Ink else Muted, fontWeight = if (filter == item) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp)
-                        }
-                    }
-                }
-                val shown = tasks.filter { filter == "All" || (filter == "Open" && it.status != "done") || (filter == "Done" && it.status == "done") }
-                    .sortedWith(compareBy<TaskItem> { if (it.status == "done") 1 else 0 }.thenBy { it.due ?: "9999-12-31" }.thenByDescending { it.priority })
-                if (shown.isEmpty()) Text("Nothing here yet.", color = Muted, modifier = Modifier.padding(vertical = 24.dp))
-                shown.forEach { task ->
-                    HorizontalDivider(color = Line)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(task.title, fontWeight = FontWeight.SemiBold, color = if (task.status == "done") Muted else Ink)
-                            val status = when(task.status) { "todo" -> "To do"; "doing" -> "In progress"; else -> "Done" }
-                            Text(buildString {
-                                append(status); append(" · "); append(listOf("Low", "Normal", "High")[task.priority.coerceIn(0,2)])
-                                task.due?.let { append(" · "); append(if (it < today && task.status != "done") "Overdue " else "Due "); append(it) }
-                            }, color = if (task.due != null && task.due < today && task.status != "done") Red else Muted, fontSize = 11.sp)
-                        }
-                        TextButton(onClick = { scope.launch { db.advance(task.id, task.status); onChanged() } }) {
-                            Text(when(task.status) { "todo" -> "Start"; "doing" -> "Finish"; else -> "Reopen" }, fontSize = 11.sp)
-                        }
-                        IconButton(onClick = { deleteTarget = task }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Muted) }
-                    }
+            Spacer(Modifier.height(10.dp))
+            TasksWeekGraph(tasks, windowStart, selectedDay) { selectedDay = it }
+            Spacer(Modifier.height(14.dp))
+            Text(selectedDay.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            val completed = TaskRules.completed(tasks, selectedDay.toString())
+            if (completed.isEmpty()) Text("No tasks completed on this day.", color = Muted, fontSize = 13.sp)
+            completed.forEach { task ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = Green, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Text(task.title, Modifier.weight(1f), color = Ink, fontSize = 13.sp)
+                    Text(task.finishedAt?.drop(11)?.take(5).orEmpty(), color = Muted, fontSize = 12.sp)
                 }
             }
         }
     }
-    if (showDatePanel) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showDatePanel = false }) {
-            Surface(shape = RoundedCornerShape(20.dp), color = CardBg) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("Choose the first day", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("The graph will show this day and the following six days.", color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(dateDraft, { dateDraft = it }, label = { Text("YYYY-MM-DD") }, singleLine = true)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { showDatePanel = false }) { Text("Cancel") }
-                        TextButton(onClick = {
-                            try {
-                                windowStart = java.time.LocalDate.parse(dateDraft)
-                                if (selectedDay < windowStart || selectedDay > windowStart.plusDays(6)) selectedDay = windowStart
-                                showDatePanel = false
-                            } catch (_: Exception) { validation = "Enter a valid date in YYYY-MM-DD format." }
-                        }) { Text("Show these 7 days") }
-                    }
-                }
-            }
+    if (showDue) AnchorDatePanel("Due date", due.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) }, { showDue = false },
+        { due = it?.toString().orEmpty(); showDue = false }, clearLabel = "No date")
+    if (showWeek) AnchorDatePanel("Choose the first day", windowStart, { showWeek = false }, { picked ->
+        picked?.let {
+            windowStart = it
+            if (selectedDay < it || selectedDay > it.plusDays(6)) selectedDay = it
         }
-    }
+        showWeek = false
+    }, text = "The graph shows this day and the six days after it.", week = true, pickLabel = "Show these days")
     deleteTarget?.let { task ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { deleteTarget = null }) {
-            Surface(shape = RoundedCornerShape(20.dp), color = CardBg) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("Delete task?", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Delete “${task.title}”? This change will sync to your other devices.", color = Muted, fontSize = 13.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
-                        TextButton(onClick = {
-                            scope.launch { db.delete(task.id); deleteTarget = null; onChanged() }
-                        }) { Text("Delete", color = Red) }
-                    }
-                }
-            }
-        }
+        AnchorPanel("Delete this task?", { deleteTarget = null }, "“${task.title}” is deleted from all your devices.", buttons = {
+            AnchorButton("Cancel", { deleteTarget = null }, kind = ButtonKind.Quiet)
+            AnchorButton("Delete", { scope.launch { db.delete(task.id); deleteTarget = null; tasks = db.all(); onChanged() } }, kind = ButtonKind.Danger)
+        })
     }
 }
 
+@Composable
+private fun MiniMetric(label: String, value: Int, modifier: Modifier) {
+    androidx.compose.material3.Surface(modifier, shape = RoundedCornerShape(18.dp), color = CardBg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(value.toString(), color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = Muted, fontSize = 12.sp)
+        }
+    }
+}

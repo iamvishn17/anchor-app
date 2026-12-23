@@ -147,6 +147,9 @@ interface AnchorDao {
     @Query("SELECT * FROM sync_state WHERE account_id=:accountId LIMIT 1")
     suspend fun syncState(accountId: String): SyncStateEntity?
 
+    @Query("SELECT MAX(last_success_at) FROM sync_state")
+    fun observeLastSuccess(): Flow<Long?>
+
     @Query("SELECT account_id FROM sync_state ORDER BY COALESCE(last_success_at, 0) DESC LIMIT 1")
     suspend fun lastAccountId(): String?
 

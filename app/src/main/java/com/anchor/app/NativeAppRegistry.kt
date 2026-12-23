@@ -38,7 +38,7 @@ private object TaskTrackerNativeApp : NativeApp {
 
     @Composable
     override fun Screen(host: NativeAppHost, onBack: () -> Unit) {
-        TasksScreen(host.taskDb, host.revision, host.tablet, host.onChanged, onBack)
+        TasksScreen(host.taskDb, host.revision, host.tablet, host.onChanged)
     }
 
     override suspend fun score(day: LocalDate, records: RecordReader): Double? =

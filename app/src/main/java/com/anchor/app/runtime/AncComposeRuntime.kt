@@ -156,11 +156,7 @@ fun AncAppWorkspace(
     } ?: definition.screens.first()
 
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { if (screenStack.size > 1) screenStack = screenStack.dropLast(1) else onBack() }) { Text("Back") }
-            Text(screen.optString("title", appId), style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(top = 8.dp))
-        }
+        Text(screen.optString("title", appId), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(12.dp))
         val nodes = screenNodes(screen)
         if (nodes.length() == 0) {
@@ -214,8 +210,7 @@ fun AncPackageWidget(
     val appRows = rows.filter { it.appId == appId && !it.deleted }
     val scope = rememberCoroutineScope()
     val content = screenNodes(widget)
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(widget.optString("title", widgetId), style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (index in 0 until content.length()) {
             content.optJSONObject(index)?.let { node ->
                 AncNode(node, remember(appId, widgetId) { mutableStateMapOf<String, String>() },
