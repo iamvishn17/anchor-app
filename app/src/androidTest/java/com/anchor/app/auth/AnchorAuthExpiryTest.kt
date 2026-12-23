@@ -2,10 +2,9 @@ package com.anchor.app.auth
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.anchor.app.testutil.LocalTestHttpServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,18 +16,20 @@ class AnchorAuthExpiryTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteSharedPreferences("anchor_secrets")
         context.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE).edit().clear().commit()
-        val server = MockWebServer()
-        server.start()
+        var tokenRequests = 0
+        val server = LocalTestHttpServer { path, _ ->
+            if (path.substringBefore("?") == "/auth/v1/token") {
+                tokenRequests++
+                if (tokenRequests == 1) LocalTestHttpServer.Response(200,
+                    """{"access_token":"access","refresh_token":"refresh","expires_at":0,"user":{"id":"account-1","email":"user@example.com"}}""")
+                else LocalTestHttpServer.Response(400,
+                    """{"error":"invalid_grant","error_description":"Invalid Refresh Token"}""")
+            } else LocalTestHttpServer.Response(404, "{}")
+        }.start()
         try {
-            server.enqueue(MockResponse().setResponseCode(200).setBody(
-                """{"access_token":"access","refresh_token":"refresh","expires_at":0,"user":{"id":"account-1","email":"user@example.com"}}"""
-            ))
-            server.enqueue(MockResponse().setResponseCode(400).setBody(
-                """{"error":"invalid_grant","error_description":"Invalid Refresh Token"}"""
-            ))
             val auth = AnchorAuth(context)
-            auth.saveSupabaseConfig(server.url("/").toString(), "test-publishable-key")
-            auth.login("user@example.com", "correct-horse-battery")
+            auth.saveSupabaseConfig(server.baseUrl, "test-publishable-key")
+            auth.login("user@example.com", "test-password-123456")
             assertTrue(auth.isSignedIn())
 
             var failed = false
@@ -43,7 +44,7 @@ class AnchorAuthExpiryTest {
             assertTrue(auth.consumeSessionExpired())
             assertFalse(auth.consumeSessionExpired())
         } finally {
-            server.shutdown()
+            server.close()
             context.deleteSharedPreferences("anchor_secrets")
             context.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE).edit().clear().commit()
         }
@@ -54,26 +55,29 @@ class AnchorAuthExpiryTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteSharedPreferences("anchor_secrets")
         context.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE).edit().clear().commit()
-        val server = MockWebServer()
-        server.start()
+        var tokenRequests = 0
+        val server = LocalTestHttpServer { path, _ ->
+            if (path.substringBefore("?") == "/auth/v1/token") {
+                tokenRequests++
+                if (tokenRequests == 1) LocalTestHttpServer.Response(200,
+                    """{"access_token":"access","refresh_token":"refresh","expires_at":0,"user":{"id":"account-2","email":"user@example.com"}}""")
+                else LocalTestHttpServer.Response(503, "temporarily unavailable", "text/plain")
+            } else LocalTestHttpServer.Response(404, "{}")
+        }.start()
         try {
-            server.enqueue(MockResponse().setResponseCode(200).setBody(
-                """{"access_token":"access","refresh_token":"refresh","expires_at":0,"user":{"id":"account-2","email":"user@example.com"}}"""
-            ))
-            server.enqueue(MockResponse().setResponseCode(503).setBody("temporarily unavailable"))
             val auth = AnchorAuth(context)
-            auth.saveSupabaseConfig(server.url("/").toString(), "test-publishable-key")
-            auth.login("user@example.com", "correct-horse-battery")
+            auth.saveSupabaseConfig(server.baseUrl, "test-publishable-key")
+            auth.login("user@example.com", "test-password-123456")
             try {
                 auth.token()
             } catch (_: AnchorApiException) {
-                // The network/server failure is expected; the session must remain usable.
+                // Expected transient server failure.
             }
             assertTrue(auth.isSignedIn())
             assertEquals("account-2", auth.accountState.value)
             assertFalse(auth.consumeSessionExpired())
         } finally {
-            server.shutdown()
+            server.close()
             context.deleteSharedPreferences("anchor_secrets")
             context.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE).edit().clear().commit()
         }
