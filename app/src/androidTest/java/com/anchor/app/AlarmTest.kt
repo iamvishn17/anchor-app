@@ -101,12 +101,12 @@ class AlarmTest {
         rule.onNodeWithText("Snooze 15 minutes").performClick()
         until("snoozed") { engine.active.value?.phase == Phase.SNOOZED }
         until("silence") { sound.activePlaybackConfigurations.none { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_ALARM } }
-        picture("81-snoozed")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Snooze 15 minutes").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithText("Rings again in", substring = true).fetchSemanticsNodes().isNotEmpty() }; picture("81-snoozed")
         engine.check(now = System.currentTimeMillis() + AlarmRules.SNOOZE + 1_000)
         until("ringing again") { engine.active.value?.phase == Phase.RINGING }
         rule.onNodeWithContentDescription("Key").performTextInput(AlarmRules.key(secret, at.toLocalDate().toString(), id).lowercase())
         until("stopped") { engine.active.value == null }
-        picture("82-good-morning")
+        rule.waitUntil(8_000) { rule.onAllNodesWithText("Today's key").fetchSemanticsNodes().isEmpty() }; picture("82-good-morning")
         until("the final report") { wake()?.optString("result") == "stopped" }
         assertEquals(1, wake()!!.getInt("snoozes")); assertEquals(1, wake()!!.getInt("wrong_keys")); assertFalse(wake()!!.isNull("stopped_at"))
     }
@@ -125,5 +125,24 @@ class AlarmTest {
         assertNotNull(engine.next())
         runBlocking(Dispatchers.IO) { clearAccountData(context, dao) }
         assertNull(engine.next())
+    }
+
+    /** The same manifest as the real package, with small files in place of the Windows code. */
+    @Test fun thePackageInstalls() = runBlocking {
+        val app = """{"runtime": "anchor.compose-schema.v1", "schema": 1, "app_id": "wake-alarm", "native": "wake-alarm", "anchor_android_min": "1.3.0", "record_type": "alarm", "namespace": "b3d0c1f4-6a57-4e0c-9b1e-2f7a5c8d4e60", "widgets": [{"surface": "dashboard", "id": "next", "title": "Next alarm"}, {"surface": "dashboard", "id": "mornings", "title": "Mornings"}]}"""
+        val paths = listOf("android/app.json", "android/icon.png", "windows/app/wake_alarm/charts.py", "windows/app/wake_alarm/dashboard.py", "windows/app/wake_alarm/icon.png", "windows/app/wake_alarm/plugin.py", "windows/app/wake_alarm/services.py", "windows/app/wake_alarm/store.py", "windows/app/wake_alarm/watch.py", "windows/app/wake_alarm/widgets.py")
+        val content = paths.associateWith { if (it == "android/app.json") app.toByteArray() else it.toByteArray() }
+        val manifest = JSONObject("""{"format": 2, "id": "wake-alarm", "name": "Wake Alarm", "version": "1.0.0", "publisher": "Personal", "description": "Test", "color": "#E8602C", "icon": "windows/app/wake_alarm/icon.png", "anchor_min": "0.9.7", "platforms": ["windows", "android"], "implementations": {"windows": {"runtime": "anchor.python.v1", "entry": "windows/app/wake_alarm/plugin.py"}, "android": {"runtime": "anchor.compose-schema.v1", "entry": "android/app.json"}}, "dashboard_entry": "windows/app/wake_alarm/dashboard.py", "icons": {"windows": "windows/app/wake_alarm/icon.png", "android": "android/icon.png"}, "record_types": [{"name": "settings", "sync": true, "schema": 1}, {"name": "alarm", "sync": true, "schema": 1}, {"name": "wake", "sync": true, "schema": 1}, {"name": "unlock", "sync": true, "schema": 1}], "services_entry": "windows/app/wake_alarm/services.py"}""")
+            .put("files", org.json.JSONArray(content.map { JSONObject().put("path", it.key).put("sha256", com.anchor.app.testutil.sha256(it.value)) }))
+        val file = java.io.File(context.cacheDir, "wake-alarm.anc")
+        java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("manifest.json")); zip.write(manifest.toString().toByteArray()); zip.closeEntry()
+            content.forEach { (path, bytes) -> zip.putNextEntry(java.util.zip.ZipEntry("files/$path")); zip.write(bytes); zip.closeEntry() }
+        }
+        com.anchor.app.packages.PackageInstaller(context).install(android.net.Uri.fromFile(file))
+        val registry = java.io.File(context.filesDir, "installed-apps.json")
+        val list = org.json.JSONArray(registry.readText())
+        assertTrue((0 until list.length()).map { list.getJSONObject(it) }.single { it.getString("id") == "wake-alarm" }.getBoolean("androidSupport"))
+        registry.delete(); Unit
     }
 }

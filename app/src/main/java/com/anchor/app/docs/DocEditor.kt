@@ -302,6 +302,7 @@ internal class DocSession(private val context: Context, private val store: DocSt
 
 @Composable
 internal fun DocEditorScreen(host: AppHost, store: DocStore, request: String, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val parts = request.split(":")
@@ -388,7 +389,7 @@ internal fun DocEditorScreen(host: AppHost, store: DocStore, request: String, on
                 Text(problem ?: if (working) "Making the PDF…" else "Opening…", Modifier.padding(30.dp), color = Muted, fontSize = 15.sp) }
         }
         } }
-        if (host.tablet) DocStatus(session, showSide) { showSide = !showSide }
+        if (host.tablet) { if (!typing) DocStatus(session, showSide) { showSide = !showSide } }       // the page needs the room while the keyboard is open
         else if (session.editing && session.ready) DocToolbar(session, true, picture)
         else Spacer(Modifier.navigationBarsPadding())
     }

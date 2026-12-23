@@ -34,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -136,6 +137,12 @@ class AnchorRulesTest {
             auth.saveSupabaseConfig(server.baseUrl, "test-publishable-key"); auth.login("me@example.com", "test-password-123456")
             block(dao, auth)
         } finally { server.close(); context.deleteSharedPreferences("anchor_secrets"); context.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE).edit().clear().commit() }
+    }
+
+    @Test fun anUntrustedDeviceStartsSignedOut() = withMarket(ByteArray(1), "", mutableListOf()) { _, auth ->
+        assertNotNull(AnchorAuth(context).accountState.value)
+        auth.untrusted = true
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { assertNull(AnchorAuth(context).accountState.value) }
     }
 
     @Test fun anAppIsInstalledFromTheMarketAndNotSharedAgain() {
