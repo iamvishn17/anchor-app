@@ -205,8 +205,10 @@ private fun removeApp(context: android.content.Context, id: String) {
     }
 }
 
-class TaskDatabase(context: android.content.Context) {
-    private val dao = AnchorDatabase.get(context).dao()
+class TaskDatabase(
+    context: android.content.Context,
+    private val dao: com.anchor.app.data.local.AnchorDao = AnchorDatabase.get(context).dao()
+) {
     private val localTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
     suspend fun all(): List<TaskItem> = dao.allTasks().map { row ->
         val payload = JSONObject(row.payloadJson)
