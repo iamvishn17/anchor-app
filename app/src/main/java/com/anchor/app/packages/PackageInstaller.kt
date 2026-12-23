@@ -50,15 +50,7 @@ class PackageInstaller(private val context: Context) {
                 val name = manifest.optString("name")
                 val version = manifest.optString("version")
                 val publisher = manifest.optString("publisher")
-                require(id.matches(Regex("[a-z0-9][a-z0-9-]{1,47}")) && id != "anchor") {
-                    "Invalid application ID."
-                }
-                require(version.matches(Regex("[0-9A-Za-z][0-9A-Za-z.+-]{0,31}"))) {
-                    "Invalid application version."
-                }
-                require(name.isNotBlank() && publisher.isNotBlank()) {
-                    "Package name and publisher are required."
-                }
+                validatePackageIdentity(id, version, name, publisher)
                 val format = manifest.optInt("format", 0)
                 require(format in 1..2) { "Unsupported .anc package format." }
 
@@ -70,7 +62,7 @@ class PackageInstaller(private val context: Context) {
                 for (index in 0 until declared.length()) {
                     val item = declared.getJSONObject(index)
                     val path = item.getString("path")
-                    validatePath(path)
+                    validatePackagePath(path)
                     require(paths.add(path)) { "The package lists $path more than once." }
                     val extension = path.substringAfterLast('.', "").lowercase()
                     require(extension in ALLOWED_EXTENSIONS) { "Unsupported package file type: $path" }
@@ -123,9 +115,7 @@ class PackageInstaller(private val context: Context) {
                 val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
                 val androidSupported = if (declaresAndroid && androidImplementation != null) {
                     val entryPath = androidImplementation.optString("entry")
-                    require(entryPath in paths) {
-                        "The Android entry is not covered by the package checksum list."
-                    }
+                    validateDeclaredAndroidEntry(entryPath, paths)
                     require(androidImplementation.optString("runtime") == "anchor.compose-schema.v1" &&
                         entryPath.startsWith("android/") && entryPath.endsWith(".json")) {
                         "This package declares an unsupported Android runtime."
@@ -149,9 +139,7 @@ class PackageInstaller(private val context: Context) {
                     if (format == 2 && "android/icon.png" in paths) "android/icon.png"
                     else manifest.optString("icon")
                 }
-                require(iconPath.isBlank() || iconPath in paths) {
-                    "The Android icon must be included in the package file list."
-                }
+                validatePackageIconPath(iconPath, paths)
 
                 val extensionsRoot = File(context.filesDir, "extensions").canonicalFile
                 val appRoot = File(extensionsRoot, id).canonicalFile
@@ -276,15 +264,6 @@ class PackageInstaller(private val context: Context) {
             staging?.deleteRecursively()
             archiveTemp?.delete()
             registryTemp?.delete()
-        }
-    }
-
-    private fun validatePath(path: String) {
-        val parts = path.split("/")
-        require(path.isNotBlank() && !path.startsWith("/") &&
-            parts.all { it.isNotEmpty() && it != "." && it != ".." } &&
-            !path.contains('\\') && !path.contains(':')) {
-            "Unsafe package path: $path"
         }
     }
 
