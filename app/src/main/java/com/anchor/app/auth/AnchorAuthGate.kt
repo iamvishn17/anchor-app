@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.clearAccountData
+import com.anchor.app.data.local.shouldClearAccountData
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -97,8 +98,10 @@ fun AnchorAuthGate(auth: AnchorAuth, sessionMessage: String? = null, onAuthentic
                                             else auth.login(email, password)
                                             val dao = AnchorDatabase.get(context).dao()
                                             val previousAccount = dao.lastAccountId() ?: auth.lastAccountId()
-                                            val hasUnownedData = previousAccount == null && dao.hasLocalData()
-                                            if (auth.consumeAccountChanged() || (previousAccount != null && previousAccount != auth.accountId()) || hasUnownedData) {
+                                            val accountChanged = auth.consumeAccountChanged()
+                                            if (shouldClearAccountData(
+                                                    previousAccount, auth.accountId(), accountChanged, dao.hasLocalData()
+                                                )) {
                                                 clearAccountData(context, dao)
                                             }
                                         }
