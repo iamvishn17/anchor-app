@@ -9,12 +9,9 @@ import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.RecordEntity
 import com.anchor.app.data.local.WidgetLayoutEditor
+import com.anchor.app.testutil.LocalTestHttpServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -54,53 +51,46 @@ class AnchorSyncFakeServerTest {
             payloadJson = expectedLayout, updatedAt = 300
         )
 
-        val server = MockWebServer()
         var secondEditMade = false
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return when (request.requestUrl?.encodedPath) {
-                    "/auth/v1/token" -> MockResponse().setResponseCode(200).setBody(
-                        """{"access_token":"access","refresh_token":"refresh","expires_at":4102444800,"user":{"id":"account-sync","email":"sync@example.com"}}"""
-                    )
-                    "/rest/v1/rpc/register_device" -> MockResponse().setBody("{}")
-                    "/rest/v1/rpc/sync_snapshot" -> MockResponse().setBody(
-                        """{"snapshot_seq":0,"records":[]}"""
-                    )
-                    "/rest/v1/rpc/sync_push" -> {
-                        val requestJson = JSONObject(request.body.readUtf8())
-                        val operations = requestJson.getJSONArray("p_ops")
-                        if (!secondEditMade) {
-                            secondEditMade = true
-                            runBlocking {
-                                dao.saveLocalChange(second, "upsert")
-                                dao.saveLocalChange(layoutRecord, "upsert")
-                            }
+        val server = LocalTestHttpServer { path, body ->
+            when (path.substringBefore("?")) {
+                "/auth/v1/token" -> LocalTestHttpServer.Response(200,
+                    """{"access_token":"access","refresh_token":"refresh","expires_at":4102444800,"user":{"id":"account-sync","email":"sync@example.com"}}""")
+                "/rest/v1/rpc/register_device" -> LocalTestHttpServer.Response(200, "{}")
+                "/rest/v1/rpc/sync_snapshot" -> LocalTestHttpServer.Response(200,
+                    """{"snapshot_seq":0,"records":[]}""")
+                "/rest/v1/rpc/sync_push" -> {
+                    val requestJson = JSONObject(body)
+                    val operations = requestJson.getJSONArray("p_ops")
+                    if (!secondEditMade) {
+                        secondEditMade = true
+                        runBlocking {
+                            dao.saveLocalChange(second, "upsert")
+                            dao.saveLocalChange(layoutRecord, "upsert")
                         }
-                        val results = JSONArray()
-                        for (index in 0 until operations.length()) {
-                            val operation = operations.getJSONObject(index)
-                            val updatedAt = operation.optLong("updated_at")
-                            val sequence = when (updatedAt) { 100L -> 1L; 200L -> 2L; else -> 3L }
-                            results.put(JSONObject()
-                                .put("op_id", operation.getString("op_id"))
-                                .put("status", "applied")
-                                .put("version", sequence)
-                                .put("server_seq", sequence))
-                        }
-                        MockResponse().setBody(JSONObject().put("results", results).toString())
                     }
-                    "/rest/v1/rpc/sync_changes" -> MockResponse().setBody(
-                        """{"changes":[],"next_since":3,"has_more":false}"""
-                    )
-                    else -> MockResponse().setResponseCode(404).setBody("{}")
+                    val results = JSONArray()
+                    for (index in 0 until operations.length()) {
+                        val operation = operations.getJSONObject(index)
+                        val updatedAt = operation.optLong("updated_at")
+                        val sequence = when (updatedAt) { 100L -> 1L; 200L -> 2L; else -> 3L }
+                        results.put(JSONObject()
+                            .put("op_id", operation.getString("op_id"))
+                            .put("status", "applied")
+                            .put("version", sequence)
+                            .put("server_seq", sequence))
+                    }
+                    LocalTestHttpServer.Response(200, JSONObject().put("results", results).toString())
                 }
+                "/rest/v1/rpc/sync_changes" -> LocalTestHttpServer.Response(200,
+                    """{"changes":[],"next_since":3,"has_more":false}""")
+                else -> LocalTestHttpServer.Response(404, "{}")
             }
-        }
-        server.start()
+        }.start()
         try {
             val auth = AnchorAuth(context)
-            auth.saveSupabaseConfig(server.url("/").toString(), "test-publishable-key")
-            auth.login("sync@example.com", "correct-horse-battery")
+            auth.saveSupabaseConfig(server.baseUrl, "test-publishable-key")
+            auth.login("sync@example.com", "test-password-123456")
             AnchorSyncEngine(context, auth, dao).sync()
 
             val stored = dao.record("notes-app", "note", "note-1")!!
@@ -111,7 +101,7 @@ class AnchorSyncFakeServerTest {
             assertEquals(expectedLayout, dao.record("anchor", "layout", layoutId)!!.payloadJson)
             assertTrue(dao.queued(System.currentTimeMillis()).isEmpty())
         } finally {
-            server.shutdown()
+            server.close()
             database.close()
             context.deleteSharedPreferences("anchor_secrets")
             context.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE).edit().clear().commit()
