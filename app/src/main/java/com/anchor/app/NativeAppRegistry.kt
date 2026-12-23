@@ -19,7 +19,7 @@ internal data class NativeAppHost(
 )
 
 internal fun interface RecordReader {
-    suspend fun tasks(day: LocalDate): List<TaskItem>
+    fun tasks(day: LocalDate): List<TaskItem>
 }
 
 internal interface NativeApp {
@@ -54,4 +54,8 @@ internal object NativeAppRegistry {
     fun get(appId: String): NativeApp? = apps[appId]
     fun isNativeApp(appId: String): Boolean = get(appId) != null
     fun widgets(appId: String): List<NativeWidgetSpec> = get(appId)?.widgets.orEmpty()
+    suspend fun score(day: LocalDate, records: RecordReader): Double? {
+        val values = apps.values.mapNotNull { app -> app.score(day, records) }
+        return if (values.isEmpty()) null else values.average()
+    }
 }
