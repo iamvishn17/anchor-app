@@ -1,5 +1,8 @@
 package com.anchor.app.data.local
 
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.runner.RunWith
+
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
@@ -9,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
+@RunWith(AndroidJUnit4::class)
 class AnchorSyncRaceTest {
     @Test
     fun oversizedAndInvalidRecordTypesAreRejectedBeforeAnyWrite() = runBlocking {
