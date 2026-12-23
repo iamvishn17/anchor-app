@@ -1,6 +1,8 @@
 package com.anchor.app.data.local
 
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "records", primaryKeys = ["app_id", "record_type", "id"], indices = [Index(value = ["server_seq"])])
@@ -43,6 +45,18 @@ data class SyncStateEntity(
     @ColumnInfo(name="last_success_at") val lastSuccessAt: Long? = null,
     @ColumnInfo(name="last_error") val lastError: String? = null,
     @ColumnInfo(name="schema_version") val schemaVersion: Int = 1
+)
+
+@Entity(tableName = "package_state")
+data class PackageStateEntity(
+    @PrimaryKey @ColumnInfo(name = "app_id") val appId: String,
+    val version: String,
+    val sha256: String,
+    @ColumnInfo(name = "local_path") val localPath: String,
+    @ColumnInfo(name = "storage_path") val storagePath: String? = null,
+    val state: String = "publish_pending",
+    @ColumnInfo(name = "last_error") val lastError: String? = null,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -97,6 +111,18 @@ interface AnchorDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putSyncState(state: SyncStateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putPackageState(state: PackageStateEntity)
+
+    @Query("SELECT * FROM package_state WHERE state='publish_pending' ORDER BY updated_at")
+    suspend fun pendingPackageStates(): List<PackageStateEntity>
+
+    @Query("UPDATE package_state SET state=:state, storage_path=:storagePath, last_error=:error, updated_at=:updatedAt WHERE app_id=:appId")
+    suspend fun updatePackageState(appId: String, state: String, storagePath: String?, error: String?, updatedAt: Long)
+
+    @Query("DELETE FROM package_state")
+    suspend fun clearPackageStates()
 
     @Query("UPDATE records SET sync_state='synced', version=:version, server_seq=:seq, last_error=NULL WHERE app_id=:app AND record_type=:type AND id=:id")
     suspend fun markSynced(app: String, type: String, id: String, version: Long, seq: Long)
@@ -199,14 +225,31 @@ interface AnchorDao {
     suspend fun updateServerVersion(app: String, type: String, id: String, version: Long, seq: Long)
 }
 
-@Database(entities = [RecordEntity::class, OutboxEntity::class, SyncStateEntity::class], version = 1, exportSchema = true)
+@Database(entities = [RecordEntity::class, OutboxEntity::class, SyncStateEntity::class, PackageStateEntity::class], version = 2, exportSchema = true)
 abstract class AnchorDatabase : RoomDatabase() {
     abstract fun dao(): AnchorDao
     companion object {
         @Volatile private var INSTANCE: AnchorDatabase? = null
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS package_state (
+                        app_id TEXT NOT NULL PRIMARY KEY,
+                        version TEXT NOT NULL,
+                        sha256 TEXT NOT NULL,
+                        local_path TEXT NOT NULL,
+                        storage_path TEXT,
+                        state TEXT NOT NULL,
+                        last_error TEXT,
+                        updated_at INTEGER NOT NULL
+                    )
+                """.trimIndent())
+            }
+        }
         fun get(context: android.content.Context): AnchorDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(context.applicationContext, AnchorDatabase::class.java, "anchor-sync.sqlite")
+                    .addMigrations(MIGRATION_1_2)
                     .build().also { INSTANCE = it }
             }
     }
