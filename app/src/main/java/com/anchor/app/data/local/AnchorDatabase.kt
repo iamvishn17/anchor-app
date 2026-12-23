@@ -124,6 +124,9 @@ interface AnchorDao {
     @Query("DELETE FROM package_state")
     suspend fun clearPackageStates()
 
+    @Query("DELETE FROM package_state WHERE app_id=:appId")
+    suspend fun deletePackageState(appId: String)
+
     @Query("UPDATE records SET sync_state='synced', version=:version, server_seq=:seq, last_error=NULL WHERE app_id=:app AND record_type=:type AND id=:id")
     suspend fun markSynced(app: String, type: String, id: String, version: Long, seq: Long)
 
