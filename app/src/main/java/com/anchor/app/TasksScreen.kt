@@ -44,8 +44,8 @@ private fun TasksWeekGraph(tasks: List<TaskItem>, start: LocalDate, selected: Lo
                         .background(if (chosen) Accent else if (counts[index] > 0) BarFilled else BarEmpty))
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(day.dayOfWeek.name.take(1), fontSize = 11.sp, color = if (chosen) Ink else Muted, maxLines = 1)
-                Text(day.dayOfMonth.toString(), fontSize = 11.sp, color = if (chosen) Ink else Muted, maxLines = 1, softWrap = false)
+                Text(day.dayOfWeek.name.take(1), fontSize = narrowText(11), color = if (chosen) Ink else Muted, maxLines = 1)
+                Text(day.dayOfMonth.toString(), fontSize = narrowText(11), color = if (chosen) Ink else Muted, maxLines = 1, softWrap = false)
             }
         }
     }

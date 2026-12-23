@@ -173,11 +173,10 @@ class AnchorScreensTest {
         for ((width, scale) in listOf(360 to 1f, 411 to 2f, 800 to 1f)) {
             rule.runOnUiThread { widthDp = width; fontScale = scale }
             val tag = "$width-${(scale * 100).toInt()}"
-            waitFor("Add widgets"); picture("20-dashboard-$tag")
             tap("Apps"); waitFor("Runs on Windows"); picture("21-apps-$tag")
             rule.onNodeWithText("Tasks").performClick(); waitFor("Add task"); picture("22-tasks-$tag")
             tapIcon("Back"); waitFor("Install a file")
-            tap("Dashboard")
+            tap("Dashboard"); waitFor("Add widgets"); picture("20-dashboard-$tag")
         }
     }
 

@@ -341,7 +341,7 @@ private fun SectionTabs(section: Section, onSelect: (Section) -> Unit, modifier:
                     val active = item == section
                     Box(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(50)).selectable(active, role = Role.Tab) { onSelect(item) },
                         contentAlignment = Alignment.Center) {
-                        Text(item.label, color = if (active) Color.White else Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(item.label, color = if (active) Color.White else Muted, fontSize = narrowText(13), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
                     }
                 }

@@ -39,6 +39,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** For labels in a fixed narrow place: grows with the phone's text size, but at most by a third. */
+@Composable
+internal fun narrowText(size: Int): androidx.compose.ui.unit.TextUnit {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    return (size * minOf(scale, 1.33f) / scale).sp
+}
+
 internal enum class ButtonKind { Primary, Secondary, Quiet, Danger }
 
 @Composable

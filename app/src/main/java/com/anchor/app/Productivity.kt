@@ -51,7 +51,7 @@ internal fun ScoreBars(
                 Spacer(Modifier.height(4.dp))
                 val label = if (!narrow) day.dayOfWeek.name.take(1)
                     else if (day.dayOfMonth % 5 == 0) day.dayOfMonth.toString() else ""
-                Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false, color = if (day == highlighted) Ink else Muted)
+                Text(label, fontSize = narrowText(11), maxLines = 1, softWrap = false, color = if (day == highlighted) Ink else Muted)
             }
         }
     }
