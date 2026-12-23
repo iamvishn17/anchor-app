@@ -253,7 +253,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
                             ProductivityTiles(report, gap) { open(PRODUCTIVITY) }
                             Spacer(Modifier.height(gap.dp))
                         }
-                        WidgetArea(if (activeSection == Section.DASHBOARD) "dashboard" else "services", apps, catalog, host.on(tablet),
+                        WidgetArea(if (activeSection == Section.DASHBOARD) "dashboard" else "services", taskDb, apps, catalog, host.on(tablet),
                             columns = if (tablet) 4 else 2, gap = gap)
                     }
                 }

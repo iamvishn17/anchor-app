@@ -268,10 +268,10 @@ internal class DocSession(private val context: Context, private val store: DocSt
 
     /** The same sheets as on the screen, as a PDF with real text. */
     suspend fun pdf(): File {
-        val size = withTimeoutOrNull(10_000) { suspendCancellableCoroutine { next -> web.evaluateJavascript("DW.print(true)") { a -> next.resume(runCatching { JSONObject(JSONTokener(a).nextValue() as String) }.getOrNull()) } } }
+        val size = withTimeoutOrNull(10_000) { suspendCancellableCoroutine<JSONObject?> { next -> web.evaluateJavascript("DW.print(true)") { a -> next.resume(runCatching { JSONObject(JSONTokener(a).nextValue() as String) }.getOrNull()) } } }
             ?: throw IllegalStateException("The document is not ready yet.")
         try {
-            withTimeoutOrNull(5_000) { suspendCancellableCoroutine { next -> web.postVisualStateCallback(1, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { if (next.isActive) next.resume(Unit) } }) } }
+            withTimeoutOrNull(5_000) { suspendCancellableCoroutine<Unit> { next -> web.postVisualStateCallback(1, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { if (next.isActive) next.resume(Unit) } }) } }
             val folder = File(context.cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
             val name = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(80).ifBlank { "Document" }
             val file = File(folder, "$name.pdf")
