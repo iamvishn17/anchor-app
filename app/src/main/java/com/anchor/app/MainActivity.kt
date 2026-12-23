@@ -382,7 +382,10 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncEngine(context, auth, syncDao).sync() }
                 taskVersion++
                 apps = loadApps(context)
-                if (showResult) notice = "All local changes are synced."
+                val waiting = withContext(kotlinx.coroutines.Dispatchers.IO) { syncDao.pendingCount() }
+                if (showResult) notice = if (waiting > 0)
+                    "Some changes still need attention. Review Sync status."
+                else "All local changes are synced."
             } catch (e: Exception) {
                 if (showResult) notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
                     else "Changes remain saved locally. Sync failed."
