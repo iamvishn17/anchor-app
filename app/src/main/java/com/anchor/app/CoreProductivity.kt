@@ -23,16 +23,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.anchor.app.data.local.AnchorDatabase
-import com.anchor.app.runtime.AncDefinitionLoader
-import com.anchor.app.runtime.AncPackageWidget
 import com.anchor.app.ui.components.*
 import kotlinx.coroutines.launch
 
@@ -63,62 +59,23 @@ internal fun TileFrame(
     }
 }
 
-@Composable
-private fun TasksTodayContent(tasks: List<TaskItem>) {
-    val today = TaskRules.today()
-    @Composable fun line(label: String, value: Int) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), color = Muted, fontSize = 13.sp)
-            Text(value.toString(), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-    line("Open today", TaskRules.openToday(tasks).size)
-    line("Done today", TaskRules.completed(tasks, today).size)
-    line("This week", TaskRules.weekDays(TaskRules.weekStart()).sumOf { TaskRules.completed(tasks, it.toString()).size })
+private data class PlacedWidget(val app: InstalledApp, val native: NativeApp, val spec: NativeWidgetSpec) {
+    val placement: String get() = "${app.id}::${spec.id}"
 }
-
-@Composable
-private fun OpenTasksContent(tasks: List<TaskItem>, onComplete: (String) -> Unit) {
-    val open = TaskRules.openTasks(tasks)
-    if (open.isEmpty()) Text("All done. No open tasks.", color = Muted, fontSize = 13.sp)
-    open.take(30).forEach { task ->
-        Row(Modifier.fillMaxWidth().clickable { onComplete(task.id) }, verticalAlignment = Alignment.CenterVertically) {
-            AnchorCheckBox(false, { onComplete(task.id) }, "Finish ${task.title}", Modifier.offset(x = (-9).dp))
-            Text(task.title, Modifier.weight(1f).offset(x = (-6).dp), color = Ink, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-private data class PackageWidgetInfo(
-    val app: InstalledApp, val widgetId: String, val title: String, val description: String, val native: Boolean
-) { val placement: String get() = "${app.id}::$widgetId" }
 
 @Composable
 internal fun WidgetArea(
-    surface: String, db: TaskDatabase, tasks: List<TaskItem>, apps: List<InstalledApp>, columns: Int, gap: Int,
-    onOpenApp: (String) -> Unit, onTaskComplete: (String) -> Unit
+    surface: String, db: TaskDatabase, apps: List<InstalledApp>, catalog: Map<String, NativeApp?>, host: AppHost, columns: Int, gap: Int
 ) {
-    val context = LocalContext.current
-    val dao = remember { AnchorDatabase.get(context).dao() }
     val scope = rememberCoroutineScope()
-    val available = remember(apps, surface) {
-        apps.flatMap { app ->
-            if (NativeAppRegistry.isNativeApp(app.id)) NativeAppRegistry.widgets(app.id).filter { it.surface == surface }
-                .map { PackageWidgetInfo(app, it.id, it.title, it.description, true) }
-            else if (!app.androidSupport) emptyList()
-            else runCatching { AncDefinitionLoader.load(context, app.id, app.version).widgets }.getOrDefault(emptyList())
-                .mapNotNull { widget ->
-                    val id = widget.optString("id", widget.optString("widget_id"))
-                    if (id.isBlank() || widget.optString("surface") != surface) null
-                    else PackageWidgetInfo(app, id, widget.optString("title", id), widget.optString("description"), false)
-                }
-        }
+    val available = remember(apps, catalog, surface) {
+        apps.flatMap { app -> catalog[app.id]?.let { native -> native.widgets.filter { it.surface == surface }.map { PlacedWidget(app, native, it) } }.orEmpty() }
     }
     val stored by remember(surface) { db.observeWidgetLayout(surface) }.collectAsState(initial = null)
     val placed = stored.orEmpty().mapNotNull { place -> available.firstOrNull { it.placement == place } }
     var gallery by remember(surface) { mutableStateOf(false) }
-    fun change(item: PackageWidgetInfo, add: Boolean) {
-        scope.launch { db.changeWidgetPlacement(surface, item.app.id, item.widgetId, add) }
+    fun change(item: PlacedWidget, add: Boolean) {
+        scope.launch { db.changeWidgetPlacement(surface, item.app.id, item.spec.id, add); host.changed() }
     }
     if (stored == null) return
     Column(verticalArrangement = Arrangement.spacedBy(gap.dp)) {
@@ -126,14 +83,8 @@ internal fun WidgetArea(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
                 row.forEach { item ->
                     if (item == null) AddWidgetTile(Modifier.weight(1f)) { gallery = true }
-                    else TileFrame(item.title, item.app.name, Modifier.weight(1f),
-                        onClick = { onOpenApp(item.app.id) }, onRemove = { change(item, false) }) {
-                        when {
-                            !item.native -> AncPackageWidget(context, item.app.id, item.app.version, item.widgetId, dao)
-                            item.widgetId == "today" -> TasksTodayContent(tasks)
-                            item.widgetId == "open-tasks" -> OpenTasksContent(tasks, onTaskComplete)
-                        }
-                    }
+                    else TileFrame(item.spec.title, item.app.name, Modifier.weight(1f),
+                        onClick = { host.open(item.app.id, null) }, onRemove = { change(item, false) }) { item.native.Widget(item.spec.id, host) }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -151,8 +102,8 @@ internal fun WidgetArea(
                 val added = placed.any { it.placement == item.placement }
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(item.title, color = Ink, fontSize = 14.sp)
-                        if (item.description.isNotBlank()) Text(item.description, color = Muted, fontSize = 12.sp)
+                        Text(item.spec.title, color = Ink, fontSize = 14.sp)
+                        if (item.spec.description.isNotBlank()) Text(item.spec.description, color = Muted, fontSize = 12.sp)
                     }
                     AnchorButton(if (added) "Remove" else "Add", { change(item, !added) }, kind = if (added) ButtonKind.Secondary else ButtonKind.Primary)
                 }

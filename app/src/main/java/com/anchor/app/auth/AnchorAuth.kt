@@ -45,6 +45,7 @@ class AnchorAuth(context: Context) {
         }
     }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
+    private val files = http.newBuilder().readTimeout(2, TimeUnit.MINUTES).writeTimeout(2, TimeUnit.MINUTES).build()
     @Volatile private var accessToken: String? = null
     @Volatile private var accountChanged = false
     @Volatile private var sessionExpired = false
@@ -134,20 +135,42 @@ class AnchorAuth(context: Context) {
         rpc("register_device", JSONObject().put("p_device", deviceId())
             .put("p_name", Build.MODEL?.take(100) ?: "Android device").put("p_platform", "android"))
     }
-    fun uploadPackage(storagePath: String, bytes: ByteArray) {
+    fun uploadPackage(storagePath: String, bytes: ByteArray) = upload("anc-packages", storagePath, bytes)
+    fun upload(bucket: String, storagePath: String, bytes: ByteArray) {
         val request = Request.Builder()
-            .url(serverUrl() + "/storage/v1/object/anc-packages/" + storagePath)
+            .url(serverUrl() + "/storage/v1/object/$bucket/" + storagePath)
             .header("apikey", apiKey())
             .header("Authorization", "Bearer ${token()}")
             .header("Content-Type", "application/octet-stream")
             .post(bytes.toRequestBody("application/octet-stream".toMediaType()))
             .build()
-        http.newCall(request).execute().use { response ->
+        files.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             val alreadyStored = response.code == 409 || (response.code == 400 &&
                 (body.contains("exist", ignoreCase = true) || body.contains("duplicate", ignoreCase = true)))
             if (!response.isSuccessful && !alreadyStored) {
                 throw AnchorApiException(response.code, "storage_upload", "Could not upload the .anc package to Supabase Storage (HTTP ${response.code}).")
+            }
+        }
+    }
+    /** Downloads a private file. Stops when it is larger than a package may be. */
+    fun download(bucket: String, storagePath: String, target: java.io.File) {
+        require(storagePath.matches(Regex("[A-Za-z0-9._/-]{1,200}")) && ".." !in storagePath) { "The download address is not valid." }
+        val request = Request.Builder().url(serverUrl() + "/storage/v1/object/authenticated/$bucket/" + storagePath)
+            .header("apikey", apiKey()).header("Authorization", "Bearer ${token()}").build()
+        files.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw AnchorApiException(response.code, "storage_download", "The app could not be downloaded (HTTP ${response.code}).")
+            val input = response.body?.byteStream() ?: throw java.io.IOException("The download was empty.")
+            target.outputStream().use { output ->
+                val buffer = ByteArray(16_384)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    require(total <= 50L * 1024 * 1024) { "The package is larger than 50 MB." }
+                    output.write(buffer, 0, read)
+                }
             }
         }
     }

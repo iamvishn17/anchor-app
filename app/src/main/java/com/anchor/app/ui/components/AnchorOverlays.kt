@@ -89,13 +89,17 @@ internal fun AnchorPanel(
 internal data class AnchorMenuItem(val label: String, val danger: Boolean = false, val onClick: () -> Unit)
 
 @Composable
-internal fun AnchorMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<AnchorMenuItem>) {
+internal fun AnchorMenu(
+    expanded: Boolean, onDismiss: () -> Unit, items: List<AnchorMenuItem>,
+    /** False keeps the keyboard open while the menu shows. */
+    takesFocus: Boolean = true
+) {
     if (!expanded) return
     Popup(popupPositionProvider = remember { InsideScreen }, onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)) {
+        properties = PopupProperties(focusable = takesFocus)) {
         Surface(Modifier.padding(8.dp).width(230.dp), shape = RoundedCornerShape(14.dp), color = CardBg,
             border = BorderStroke(1.dp, Line), shadowElevation = 8.dp) {
-            Column(Modifier.padding(vertical = 6.dp)) {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
                 items.forEach { item ->
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp)

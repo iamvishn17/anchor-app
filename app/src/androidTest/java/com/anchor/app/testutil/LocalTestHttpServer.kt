@@ -14,7 +14,8 @@ internal class LocalTestHttpServer(
     data class Response(
         val status: Int,
         val body: String,
-        val contentType: String = "application/json"
+        val contentType: String = "application/json",
+        val bytes: ByteArray? = null
     )
 
     private val server = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
@@ -56,7 +57,7 @@ internal class LocalTestHttpServer(
         }
         val response = runCatching { handler(path, String(body, 0, offset)) }
             .getOrElse { Response(500, """{"error":"test server handler failed"}""") }
-        val bytes = response.body.toByteArray(StandardCharsets.UTF_8)
+        val bytes = (response.bytes ?: response.body.toByteArray(StandardCharsets.UTF_8))
         val phrase = when (response.status) {
             200 -> "OK"
             400 -> "Bad Request"

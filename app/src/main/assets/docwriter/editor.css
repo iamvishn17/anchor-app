@@ -1,0 +1,40 @@
+@font-face{font-family:Arial;font-style:normal;font-weight:400;src:url(arimo-latin-ext-400-normal.woff2);unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Arial;font-style:normal;font-weight:400;src:url(arimo-latin-400-normal.woff2);unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Arial;font-style:italic;font-weight:400;src:url(arimo-latin-ext-400-italic.woff2);unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Arial;font-style:italic;font-weight:400;src:url(arimo-latin-400-italic.woff2);unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Arial;font-style:normal;font-weight:700;src:url(arimo-latin-ext-700-normal.woff2);unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Arial;font-style:normal;font-weight:700;src:url(arimo-latin-700-normal.woff2);unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Arial;font-style:italic;font-weight:700;src:url(arimo-latin-ext-700-italic.woff2);unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Arial;font-style:italic;font-weight:700;src:url(arimo-latin-700-italic.woff2);unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:#E4E7EB}
+#stage{position:relative;margin:0 auto}
+#sheets{position:absolute;inset:0;pointer-events:none}
+.sheet{position:absolute;left:0;background:#fff;box-shadow:0 1px 5px rgba(20,25,30,.18)}
+.sheet i{position:absolute;font:12px/20px Arial,sans-serif;color:#6B717A;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flow{position:relative;display:flow-root}
+#floats div{float:left;clear:left}
+.a{width:0}.g{width:100%}
+#doc{font-family:Arial,sans-serif;font-size:11pt;line-height:1.149;color:#16191D;outline:none;min-height:40px;overflow-wrap:anywhere;caret-color:#2F6BFF}
+#doc p,#doc h1,#doc h2,#doc h3,#doc h4,#doc h5,#doc h6,#doc li{margin:0;white-space:pre-wrap;font-size:11pt;font-weight:400;tab-size:48px}
+#doc h1{font-size:20pt}#doc h2{font-size:16pt}#doc h3{font-size:13pt}
+#doc h1,#doc h2,#doc h3,#doc h4,#doc h5,#doc h6{font-weight:700}
+#doc ul,#doc ol{margin:0;padding-left:28px;white-space:normal}
+#doc li.checked,#doc li.unchecked{list-style:none;position:relative}
+#doc li.checked::before,#doc li.unchecked::before{content:"";position:absolute;left:-22px;top:.1em;width:15px;height:15px;border:1.5px solid #A9AEB6;border-radius:4px;background:#fff}
+#doc li.checked::before{background:#2F6BFF;border-color:#2F6BFF}
+#doc li.checked::after{content:"";position:absolute;left:-17px;top:calc(.1em + 2px);width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}
+#doc a{color:#2F6BFF;text-decoration:underline}
+#doc img{max-width:100%;vertical-align:bottom}
+#doc img[data-missing]{background:#F1F2F4;border:1px dashed #C4C9D1;min-width:120px;min-height:70px}
+#doc hr{border:0;border-top:1px solid #C9CDD3;margin:8px 0}
+#doc table,#doc tbody,#doc thead{display:block;width:100%;border:0!important}
+#doc tr{display:flex;margin-top:-1px}
+#doc td,#doc th{display:block;border:1px solid #C9CDD3;padding:6px;min-width:0;margin-left:-1px}
+#doc table[border="0"] td{border-color:transparent}
+#doc sup,#doc sub{font-size:inherit}
+::selection{background:#BFD4FF}
+body.text{background:#fff}
+body.text #sheets{display:none}
+body.text #doc{font-size:12.5pt}
+@media print{html,body{background:#fff}.sheet{box-shadow:none}#stage{overflow:hidden}}
