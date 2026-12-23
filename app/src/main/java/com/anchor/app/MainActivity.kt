@@ -255,37 +255,15 @@ class TaskDatabase(context: android.content.Context) {
         return dao.observeRecord("anchor", "layout", id).map { row ->
             if (row == null) return@map if (surface == "dashboard")
                 listOf("task-tracker::today") else listOf("task-tracker::open-tasks")
-            val widgets = JSONObject(row.payloadJson).optJSONArray("widgets") ?: JSONArray()
-            (0 until widgets.length()).mapNotNull { index ->
-                widgets.optJSONObject(index)?.let { item ->
-                    val app = item.optString("app")
-                    val widget = item.optString("widget")
-                    if (app.isNotBlank() && widget.isNotBlank()) "$app::$widget" else null
-                }
-            }
+            WidgetLayoutEditor.placements(row.payloadJson)
         }
     }
     suspend fun changeWidgetPlacement(surface: String, app: String, widget: String, add: Boolean) {
         val id = AnchorIds.anchorRecordId("layout:$surface")
         val current = dao.record("anchor", "layout", id)
-        val payload = runCatching { JSONObject(current?.payloadJson ?: "{}") }.getOrDefault(JSONObject())
-        val existing = payload.optJSONArray("widgets") ?: JSONArray()
-        val next = JSONArray()
-        var found = false
-        for (index in 0 until existing.length()) {
-            val item = existing.opt(index)
-            val matches = item is JSONObject &&
-                item.optString("app") == app && item.optString("widget") == widget
-            if (matches) {
-                found = true
-                if (!add) continue
-            }
-            next.put(item)
-        }
-        if (add && !found) next.put(JSONObject().put("app", app).put("widget", widget))
-        payload.put("widgets", next)
+        val payload = WidgetLayoutEditor.change(current?.payloadJson ?: "{}", app, widget, add)
         dao.saveLocalChange(
-            RecordEntity("anchor", "layout", id, payload.toString(), System.currentTimeMillis()), "upsert"
+            RecordEntity("anchor", "layout", id, payload, System.currentTimeMillis()), "upsert"
         )
     }
     suspend fun productivityApps(): List<String> {
