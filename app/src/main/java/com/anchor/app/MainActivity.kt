@@ -1114,7 +1114,7 @@ private fun ProductivityScreen(
                 Column(Modifier.padding(20.dp)) {
                     Text("Productivity apps", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Text("Choose installed apps that contribute to the overall score.", color = Muted, fontSize = 12.sp)
-                    apps.filter { it.androidSupport }.forEach { app ->
+                    apps.filter { NativeAppRegistry.isNativeApp(it.id) || it.androidSupport }.forEach { app ->
                         Row(Modifier.fillMaxWidth().clickable {
                             selectedApps = if (app.id in selectedApps) selectedApps - app.id else selectedApps + app.id
                         }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
