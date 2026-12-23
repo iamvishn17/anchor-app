@@ -116,17 +116,17 @@ class PackageInstaller(private val context: Context) {
                 val androidSupported = if (declaresAndroid && androidImplementation != null) {
                     val entryPath = androidImplementation.optString("entry")
                     validateDeclaredAndroidEntry(entryPath, paths)
-                    require(androidImplementation.optString("runtime") == "anchor.compose-schema.v1" &&
+                    require(androidImplementation.optString("runtime").isNotBlank() &&
                         entryPath.startsWith("android/") && entryPath.endsWith(".json")) {
-                        "This package declares an unsupported Android runtime."
+                        "The Android implementation must declare a runtime and a JSON entry."
                     }
                     val descriptorEntry = entries.first { it.first == entryPath }.second
                     val descriptor = JSONObject(zip.getInputStream(descriptorEntry).use {
                         readTextLimited(it, MAX_MANIFEST_BYTES)
                     })
-                    require(descriptor.optString("runtime") == "anchor.compose-schema.v1" &&
+                    require(descriptor.optString("runtime").isNotBlank() &&
                         descriptor.optString("app_id") == id) {
-                        "The Android descriptor must contain a supported runtime and matching app_id."
+                        "The Android descriptor must contain a runtime and matching app_id."
                     }
                     true
                 } else false
