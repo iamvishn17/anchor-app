@@ -448,7 +448,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    NativeAppRegistry.isNativeApp(activeApp) && activeApp == "task-tracker" -> TasksScreen(
+                    activeApp != null && NativeAppRegistry.isNativeApp(activeApp) && activeApp == "task-tracker" -> TasksScreen(
                         taskDb, taskVersion, tablet,
                         onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) },
                         onBack = { selectedApp = null }
