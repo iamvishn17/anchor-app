@@ -169,7 +169,7 @@ class PackageInstaller(private val context: Context) {
 
                 var extractedBytes = 0L
                 for ((relativePath, entry) in entries) {
-                    val output = File(staging, relativePath)
+                    val output = File(staging!!, relativePath)
                     require(output.canonicalPath.startsWith(staging!!.canonicalPath + File.separator)) {
                         "Unsafe output path."
                     }
@@ -218,7 +218,7 @@ class PackageInstaller(private val context: Context) {
                     .put("description", manifest.optString("description"))
                     .put("publisher", publisher).put("installedAt", System.currentTimeMillis())
                     .put("path", "extensions/$id/$version")
-                    .put("packagePath", savedArchive.absolutePath)
+                    .put("packagePath", archiveDestination.absolutePath)
                     .put("sha256", packageSha).put("signer", signer)
                     .put("platforms", platformList).put("androidSupport", androidSupported)
                     .put("iconPath", iconPath))
