@@ -1,0 +1,21 @@
+package com.anchor.app.data.local
+
+import android.content.Context
+import androidx.work.WorkManager
+import java.io.File
+
+/**
+ * Removes device-local account state without touching Supabase data.
+ * Call only for an explicit sign-out or an actual account switch.
+ */
+suspend fun clearAccountData(context: Context, dao: AnchorDao) {
+    val app = context.applicationContext
+    WorkManager.getInstance(app).cancelUniqueWork("anchor-periodic-sync")
+    WorkManager.getInstance(app).cancelUniqueWork("anchor-sync-now")
+    dao.clearRecords()
+    dao.clearOutbox()
+    dao.clearSyncState()
+    File(app.filesDir, "installed-apps.json").delete()
+    File(app.filesDir, "extensions").deleteRecursively()
+    File(app.filesDir, "packages").deleteRecursively()
+}
