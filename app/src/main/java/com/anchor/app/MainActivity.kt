@@ -468,7 +468,13 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                     activeSection == Section.APPS -> AppsScreen(
                         apps, tablet, context,
                         onInstall = { picker.launch(arrayOf("*/*")) },
-                        onOpen = { app -> if (app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
+                        onOpen = { app ->
+                            val canOpen = app.id == "task-tracker" || (app.androidSupport &&
+                                com.anchor.app.runtime.AncDefinitionLoader.canOpen(context, app.id, app.version))
+                            if (canOpen) selectedApp = app.id
+                            else notice = if (app.androidSupport) "This app needs a newer version of ANCHOR."
+                                else "This app runs on Windows."
+                        },
                         onRemove = { app ->
                             removeApp(context, app.id)
                             apps = loadApps(context)
@@ -876,8 +882,16 @@ private fun AppsScreen(
                             Spacer(Modifier.height(8.dp))
                             Text(app.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (app.androidSupport) "Installed" else "Not on Android yet",
-                                color = Muted, fontSize = 9.sp, maxLines = 1)
+                            val canOpen = app.id == "task-tracker" || (app.androidSupport &&
+                                com.anchor.app.runtime.AncDefinitionLoader.canOpen(context, app.id, app.version))
+                            Text(
+                                when {
+                                    canOpen -> "Installed"
+                                    app.androidSupport -> "Needs a newer ANCHOR"
+                                    else -> "Runs on Windows"
+                                },
+                                color = Muted, fontSize = 9.sp, maxLines = 1
+                            )
                         }
                     }
                     repeat(columns - rowApps.size) { Spacer(Modifier.weight(1f)) }
