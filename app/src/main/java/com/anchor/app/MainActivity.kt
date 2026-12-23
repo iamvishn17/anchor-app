@@ -73,6 +73,7 @@ import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.RecordEntity
+import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.data.sync.AnchorSyncScheduler
 import com.anchor.app.data.sync.AnchorSyncEngine
 import com.anchor.app.runtime.AncAppWorkspace
@@ -630,10 +631,13 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 TextButton(onClick = {
                     confirmSignOut = false
                     appScope.launch {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { auth.revokeAndClear() }
-                        syncDao.clearRecords()
-                        syncDao.clearOutbox()
-                        syncDao.clearSyncState()
+                        withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { AnchorSyncEngine(context, auth, syncDao).sync() }
+                            clearAccountData(context, syncDao)
+                            auth.revokeAndClear()
+                        }
+                        apps = emptyList()
+                        selectedApp = null
                         onSignOut()
                     }
                 }) { Text("Sign out", color = Red) }
