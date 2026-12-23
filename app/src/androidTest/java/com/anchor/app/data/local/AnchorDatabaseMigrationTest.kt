@@ -12,12 +12,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@Dao
+interface LegacyTestDao {
+    @Query("SELECT * FROM outbox")
+    suspend fun allOutbox(): List<OutboxEntity>
+}
+
 @Database(
     entities = [RecordEntity::class, OutboxEntity::class, SyncStateEntity::class],
     version = 1,
     exportSchema = false
 )
-abstract class LegacyAnchorDatabase : RoomDatabase()
+abstract class LegacyAnchorDatabase : RoomDatabase() {
+    abstract fun dao(): LegacyTestDao
+}
 
 @RunWith(AndroidJUnit4::class)
 class AnchorDatabaseMigrationTest {
