@@ -419,6 +419,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                         appScope.launch {
                             try {
                                 withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.registerInstalledApp(installed, auth) }
+                                notice = "Installed. It will be added to your account when you are online."
                                 AnchorSyncScheduler.runNow(context)
                             } catch (e: Exception) {
                                 error = "Installed locally, but package sync could not be completed: ${e.message ?: "connection error"}"
