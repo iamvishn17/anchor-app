@@ -2,6 +2,8 @@ package com.anchor.app
 
 import android.content.ContentValues
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
@@ -340,28 +342,43 @@ class TaskDatabase(context: android.content.Context) {
         val current = dao.record("task-tracker", "task", id) ?: return
         dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
     }
-    suspend fun widgetLayout(surface: String): List<String> {
+    fun observeWidgetLayout(surface: String): Flow<List<String>> {
         val id = AnchorIds.anchorRecordId("layout:$surface")
-        val row = dao.record("anchor", "layout", id) ?: return if (surface == "dashboard")
-            listOf("task-tracker::today") else listOf("task-tracker::open-tasks")
-        val widgets = JSONObject(row.payloadJson).optJSONArray("widgets") ?: JSONArray()
-        return (0 until widgets.length()).mapNotNull { i ->
-            widgets.optJSONObject(i)?.let { item ->
-                val app = item.optString("app")
-                val widget = item.optString("widget")
-                if (app.isNotBlank() && widget.isNotBlank()) "$app::$widget" else null
+        return dao.observeRecord("anchor", "layout", id).map { row ->
+            if (row == null) return@map if (surface == "dashboard")
+                listOf("task-tracker::today") else listOf("task-tracker::open-tasks")
+            val widgets = JSONObject(row.payloadJson).optJSONArray("widgets") ?: JSONArray()
+            (0 until widgets.length()).mapNotNull { index ->
+                widgets.optJSONObject(index)?.let { item ->
+                    val app = item.optString("app")
+                    val widget = item.optString("widget")
+                    if (app.isNotBlank() && widget.isNotBlank()) "$app::$widget" else null
+                }
             }
         }
     }
-    suspend fun saveWidgetLayout(surface: String, widgets: List<String>) {
+    suspend fun changeWidgetPlacement(surface: String, app: String, widget: String, add: Boolean) {
         val id = AnchorIds.anchorRecordId("layout:$surface")
-        val payload = JSONObject().put("widgets", JSONArray().apply {
-            widgets.distinct().forEach { placement ->
-                val split = placement.split("::", limit = 2)
-                if (split.size == 2) put(JSONObject().put("app", split[0]).put("widget", split[1]))
+        val current = dao.record("anchor", "layout", id)
+        val payload = runCatching { JSONObject(current?.payloadJson ?: "{}") }.getOrDefault(JSONObject())
+        val existing = payload.optJSONArray("widgets") ?: JSONArray()
+        val next = JSONArray()
+        var found = false
+        for (index in 0 until existing.length()) {
+            val item = existing.opt(index)
+            val matches = item is JSONObject &&
+                item.optString("app") == app && item.optString("widget") == widget
+            if (matches) {
+                found = true
+                if (!add) continue
             }
-        })
-        dao.saveLocalChange(RecordEntity("anchor", "layout", id, payload.toString(), System.currentTimeMillis()), "upsert")
+            next.put(item)
+        }
+        if (add && !found) next.put(JSONObject().put("app", app).put("widget", widget))
+        payload.put("widgets", next)
+        dao.saveLocalChange(
+            RecordEntity("anchor", "layout", id, payload.toString(), System.currentTimeMillis()), "upsert"
+        )
     }
     suspend fun productivityApps(): List<String> {
         val id = AnchorIds.anchorRecordId("productivity-apps")
@@ -504,6 +521,11 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
+                    activeApp == "task-tracker" -> TasksScreen(
+                        taskDb, taskVersion, tablet,
+                        onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) },
+                        onBack = { selectedApp = null }
+                    )
                     activeApp != null -> {
                         val runtimeApp = apps.firstOrNull { it.id == activeApp }
                         if (runtimeApp != null && runtimeApp.androidSupport) {
