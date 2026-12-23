@@ -8,6 +8,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import com.anchor.app.data.local.AnchorIds
 import java.util.concurrent.TimeUnit
 
 class AnchorSyncEngine(private val context: Context, private val auth: AnchorAuth, private val dao: AnchorDao) {
@@ -26,7 +28,47 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             state = snapshot(state)
         }
         push()
+        publishPendingPackages()
+        push()
         pull(state)
+    }
+
+    private suspend fun publishPendingPackages() {
+        val account = auth.accountId() ?: return
+        val registryFile = File(context.filesDir, "installed-apps.json")
+        val registry = runCatching { JSONArray(registryFile.readText()) }.getOrDefault(JSONArray())
+        for (packageState in dao.pendingPackageStates()) {
+            try {
+                val packageFile = File(packageState.localPath)
+                require(packageFile.isFile) { "The locally installed package archive is missing." }
+                val storagePath = packageState.storagePath ?: "$account/${packageState.sha256}.anc"
+                auth.uploadPackage(storagePath, packageFile.readBytes())
+                val app = (0 until registry.length()).mapNotNull { registry.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == packageState.appId }
+                    ?: throw IllegalStateException("The installed app registry entry is missing.")
+                val platforms = app.optJSONArray("platforms") ?: JSONArray()
+                val payload = JSONObject()
+                    .put("app_id", packageState.appId)
+                    .put("name", app.optString("name"))
+                    .put("version", packageState.version)
+                    .put("sha256", packageState.sha256)
+                    .put("storage_path", storagePath)
+                    .put("signer", app.optString("signer"))
+                    .put("platforms", platforms)
+                    .put("installed", true)
+                val recordId = AnchorIds.installedAppRecordId(packageState.appId)
+                dao.saveLocalChange(
+                    RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()),
+                    "upsert"
+                )
+                dao.updatePackageState(packageState.appId, "installed", storagePath, null, System.currentTimeMillis())
+            } catch (error: Exception) {
+                dao.updatePackageState(
+                    packageState.appId, "publish_pending", packageState.storagePath,
+                    error.message ?: "Package publishing is waiting to retry.", System.currentTimeMillis()
+                )
+            }
+        }
     }
 
     private suspend fun snapshot(initial: SyncStateEntity): SyncStateEntity {
