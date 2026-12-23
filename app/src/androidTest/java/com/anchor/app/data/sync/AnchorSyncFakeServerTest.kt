@@ -6,7 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.data.local.AnchorDatabase
+import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.RecordEntity
+import com.anchor.app.data.local.WidgetLayoutEditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -23,7 +25,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AnchorSyncFakeServerTest {
     @Test
-    fun editMadeDuringPushIsSentAfterTheOlderOperationIsAcknowledged() = runBlocking(Dispatchers.IO) {
+    fun inFlightEditAndPhoneWidgetRemovalSurviveDelayedFakeServerAcknowledgements() = runBlocking(Dispatchers.IO) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteSharedPreferences("anchor_secrets")
         context.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE).edit().clear().commit()
@@ -37,6 +39,20 @@ class AnchorSyncFakeServerTest {
         )
         val second = first.copy(payloadJson = """{"text":"second edit"}""", updatedAt = 200)
         dao.saveLocalChange(first, "upsert")
+
+        val layoutId = AnchorIds.anchorRecordId("layout:dashboard")
+        val originalLayout = """{"widgets":[
+            {"app":"focuslog","widget":"timer"},
+            {"app":"task-tracker","widget":"today"},
+            {"app":"usage-tracker","widget":"today"}
+        ]}"""
+        val expectedLayout = WidgetLayoutEditor.change(
+            originalLayout, "task-tracker", "today", add = false
+        )
+        val layoutRecord = RecordEntity(
+            appId = "anchor", recordType = "layout", id = layoutId,
+            payloadJson = expectedLayout, updatedAt = 300
+        )
 
         val server = MockWebServer()
         var secondEditMade = false
@@ -52,20 +68,29 @@ class AnchorSyncFakeServerTest {
                     )
                     "/rest/v1/rpc/sync_push" -> {
                         val requestJson = JSONObject(request.body.readUtf8())
-                        val operation = requestJson.getJSONArray("p_ops").getJSONObject(0)
+                        val operations = requestJson.getJSONArray("p_ops")
                         if (!secondEditMade) {
                             secondEditMade = true
-                            runBlocking { dao.saveLocalChange(second, "upsert") }
+                            runBlocking {
+                                dao.saveLocalChange(second, "upsert")
+                                dao.saveLocalChange(layoutRecord, "upsert")
+                            }
                         }
-                        val result = JSONObject()
-                            .put("op_id", operation.getString("op_id"))
-                            .put("status", "applied")
-                            .put("version", if (secondEditMade && operation.optLong("updated_at") == 200L) 2 else 1)
-                            .put("server_seq", if (operation.optLong("updated_at") == 200L) 2 else 1)
-                        MockResponse().setBody(JSONObject().put("results", JSONArray().put(result)).toString())
+                        val results = JSONArray()
+                        for (index in 0 until operations.length()) {
+                            val operation = operations.getJSONObject(index)
+                            val updatedAt = operation.optLong("updated_at")
+                            val sequence = when (updatedAt) { 100L -> 1L; 200L -> 2L; else -> 3L }
+                            results.put(JSONObject()
+                                .put("op_id", operation.getString("op_id"))
+                                .put("status", "applied")
+                                .put("version", sequence)
+                                .put("server_seq", sequence))
+                        }
+                        MockResponse().setBody(JSONObject().put("results", results).toString())
                     }
                     "/rest/v1/rpc/sync_changes" -> MockResponse().setBody(
-                        """{"changes":[],"next_since":2,"has_more":false}"""
+                        """{"changes":[],"next_since":3,"has_more":false}"""
                     )
                     else -> MockResponse().setResponseCode(404).setBody("{}")
                 }
@@ -81,9 +106,10 @@ class AnchorSyncFakeServerTest {
             val stored = dao.record("notes-app", "note", "note-1")!!
             assertEquals(second.payloadJson, stored.payloadJson)
             assertEquals("synced", stored.syncState)
-            assertTrue(dao.queued(System.currentTimeMillis()).isEmpty())
             assertEquals(2L, stored.version)
             assertEquals(2L, stored.serverSeq)
+            assertEquals(expectedLayout, dao.record("anchor", "layout", layoutId)!!.payloadJson)
+            assertTrue(dao.queued(System.currentTimeMillis()).isEmpty())
         } finally {
             server.shutdown()
             database.close()
