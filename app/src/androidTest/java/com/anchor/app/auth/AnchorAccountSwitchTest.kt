@@ -59,8 +59,8 @@ class AnchorAccountSwitchTest {
             assertNotNull(dao.record("notes-app", "note", "offline-note"))
 
             auth.logoutLocal()
+            val previousOther = dao.lastAccountId() ?: auth.lastAccountId()
             auth.login("second@example.com", "test-password-123456")
-            val previousOther = dao.lastAccountId() ?: "account-first"
             val otherChanged = auth.consumeAccountChanged()
             assertTrue(shouldClearAccountData(previousOther, auth.accountId(), otherChanged, dao.hasLocalData()))
         } finally {
