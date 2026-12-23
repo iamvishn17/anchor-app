@@ -78,6 +78,7 @@ import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.RecordEntity
 import com.anchor.app.data.local.PackageStateEntity
+import com.anchor.app.data.local.OutboxEntity
 import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.data.sync.AnchorSyncScheduler
 import com.anchor.app.data.sync.AnchorSyncEngine
@@ -330,16 +331,19 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     val syncDao = remember { AnchorDatabase.get(context).dao() }
     val pendingCount by syncDao.observePendingCount().collectAsState(initial = 0)
     val failedCount by syncDao.observeFailedCount().collectAsState(initial = 0)
+    val failedOperations by syncDao.observeFailedOperations().collectAsState(initial = emptyList())
     var pendingChanges by remember { mutableIntStateOf(0) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showSyncPanel by remember { mutableStateOf(false) }
     LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
     var section by rememberSaveable { mutableStateOf(Section.DASHBOARD) }
     var apps by remember { mutableStateOf(loadApps(context)) }
     var selectedApp by rememberSaveable { mutableStateOf<String?>(null) }
-    BackHandler(enabled = showSettings || selectedApp != null || section != Section.DASHBOARD) {
+    BackHandler(enabled = showSettings || showSyncPanel || selectedApp != null || section != Section.DASHBOARD) {
         when {
             showSettings -> showSettings = false
+            showSyncPanel -> showSyncPanel = false
             selectedApp != null -> selectedApp = null
             else -> section = Section.DASHBOARD
         }
@@ -430,7 +434,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
         val tablet = maxWidth >= 760.dp
         Column(Modifier.fillMaxSize()) {
             if (tablet) {
-                TabletHeader(section, onSelect = { section = it; selectedApp = null }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync(showResult = true) })
+                TabletHeader(section, onSelect = { section = it; selectedApp = null }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { showSyncPanel = true })
             } else {
                 PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
             }
@@ -533,6 +537,68 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                     TextButton(onClick = { confirmSignOut = true }) { Text("Sign out", color = Red) }
                 }
             }
+        )
+    }
+    if (showSyncPanel) {
+        AlertDialog(
+            onDismissRequest = { showSyncPanel = false },
+            title = { Text("Sync status") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        when {
+                            syncRunning -> "ANCHOR is syncing your local changes."
+                            !networkAvailable -> "You are offline. Changes stay saved on this device."
+                            else -> "$pendingCount changes are waiting to sync."
+                        },
+                        color = Muted, fontSize = 12.sp
+                    )
+                    if (failedOperations.isEmpty()) {
+                        Text("No rejected changes need attention.", fontSize = 12.sp)
+                    } else {
+                        Text("These changes were rejected by the server:", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        failedOperations.forEach { operation ->
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CanvasBg).padding(10.dp)) {
+                                Text("${operation.appId} · ${operation.recordType}", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(operation.lastError ?: "The server rejected this change.", color = Muted, fontSize = 11.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = {
+                                        appScope.launch {
+                                            withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                syncDao.retryFailedOperation(operation.opId)
+                                            }
+                                            manualSync(showResult = false)
+                                        }
+                                    }) { Text("Try again") }
+                                    TextButton(onClick = {
+                                        appScope.launch {
+                                            try {
+                                                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    syncDao.useServerVersionForFailedOperation(operation.opId)
+                                                    AnchorSyncEngine(context, auth, syncDao).sync()
+                                                }
+                                                taskVersion++
+                                                apps = loadApps(context)
+                                            } catch (_: Exception) {
+                                                notice = "Could not load the server's version. Your local data remains on this device."
+                                            }
+                                        }
+                                    }) { Text("Use server's version") }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { manualSync(showResult = true) }, enabled = !syncRunning) {
+                    Text("Sync now")
+                }
+            },
+            dismissButton = { TextButton(onClick = { showSyncPanel = false }) { Text("Close") } }
         )
     }
     if (confirmSignOut) {
