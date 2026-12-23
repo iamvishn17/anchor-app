@@ -208,9 +208,8 @@ private fun removeApp(context: android.content.Context, id: String) {
 class TaskDatabase(
     context: android.content.Context,
     private val dao: com.anchor.app.data.local.AnchorDao = AnchorDatabase.get(context).dao()
-) : RecordReader {
+) {
     private val localTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
-    override suspend fun tasks(day: java.time.LocalDate): List<TaskItem> = all()
     suspend fun all(): List<TaskItem> = dao.allTasks().map { row ->
         val payload = JSONObject(row.payloadJson)
         TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
@@ -757,8 +756,14 @@ private fun DashboardScreen(
 
 @Composable
 private fun PermanentProductivitySection(tasks: List<TaskItem>, tablet: Boolean, onOpen: () -> Unit) {
-    val todayScore = TaskRules.score(tasks, TaskRules.today())
     val days = (6 downTo 0).map { java.time.LocalDate.now().minusDays(it.toLong()) }
+    val reader = remember(tasks) { RecordReader { tasks } }
+    val scoreByDay by produceState<Map<String, Double?>>(initialValue = emptyMap(), tasks) {
+        val result = mutableMapOf<String, Double?>()
+        for (day in days) result[day.toString()] = NativeAppRegistry.score(day, reader)
+        value = result
+    }
+    val todayScore = scoreByDay[TaskRules.today()]
     @Composable fun GraphCard() {
         Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth().clickable { onOpen() }) {
             Column(Modifier.padding(16.dp)) {
@@ -767,7 +772,7 @@ private fun PermanentProductivitySection(tasks: List<TaskItem>, tablet: Boolean,
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().height(94.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Bottom) {
                     days.forEach { day ->
-                        val value = TaskRules.score(tasks, day.toString())
+                        val value = scoreByDay[day.toString()]
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
                                 Box(Modifier.fillMaxWidth(.7f).height(((value ?: 0.0) * .72).toInt().coerceAtLeast(if (value == null) 0 else 3).dp).clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)).background(if (value == null) Line else Accent))
@@ -787,7 +792,7 @@ private fun PermanentProductivitySection(tasks: List<TaskItem>, tablet: Boolean,
                 Text("Overall score today", color = Muted, fontSize = 11.sp)
                 Spacer(Modifier.height(15.dp))
                 Text(if (todayScore == null) "—" else String.format(java.util.Locale.US, "%.0f%%", todayScore), fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                Text(if (todayScore == null) "No tasks due today" else "Based on tasks due today", color = Muted, fontSize = 11.sp)
+                Text(if (todayScore == null) "No productivity data today" else "Average of native productivity apps", color = Muted, fontSize = 11.sp)
             }
         }
     }
@@ -1011,18 +1016,30 @@ private fun ProductivityScreen(
     db: TaskDatabase, tasks: List<TaskItem>, apps: List<InstalledApp>, revision: Int,
     tablet: Boolean, onChanged: () -> Unit, onBack: () -> Unit
 ) {
-    var selectedDay by remember { mutableStateOf(java.time.LocalDate.now()) }
-    var period by remember { mutableIntStateOf(7) }
+    var selectedDay by rememberSaveable(stateSaver = localDateSaver) { mutableStateOf(java.time.LocalDate.now()) }
+    var period by rememberSaveable { mutableIntStateOf(7) }
     var selectedApps by remember { mutableStateOf(listOf("task-tracker")) }
     var showApps by remember { mutableStateOf(false) }
-    var dateDraft by remember { mutableStateOf(selectedDay.toString()) }
+    var dateDraft by rememberSaveable { mutableStateOf(selectedDay.toString()) }
     var dateError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(revision) { selectedApps = db.productivityApps() }
-    fun dayScore(day: java.time.LocalDate): Double? {
-        val values = selectedApps.mapNotNull { app -> if (app == "task-tracker") TaskRules.score(tasks, day.toString()) else null }
-        return if (values.isEmpty()) null else values.average()
+    val recordReader = remember(tasks) { RecordReader { tasks } }
+    val dailyScores by produceState<Map<String, Double?>>(initialValue = emptyMap(), selectedApps, tasks, period) {
+        val result = mutableMapOf<String, Double?>()
+        val scoreDays = (period - 1 downTo 0).map { java.time.LocalDate.now().minusDays(it.toLong()) }
+        for (day in scoreDays) {
+            val values = selectedApps.mapNotNull { appId -> NativeAppRegistry.get(appId)?.score(day, recordReader) }
+            result[day.toString()] = if (values.isEmpty()) null else values.average()
+        }
+        value = result
     }
+    val appScores by produceState<Map<String, Double?>>(initialValue = emptyMap(), selectedApps, tasks, selectedDay) {
+        val result = mutableMapOf<String, Double?>()
+        for (appId in selectedApps) result[appId] = NativeAppRegistry.get(appId)?.score(selectedDay, recordReader)
+        value = result
+    }
+    fun dayScore(day: java.time.LocalDate): Double? = dailyScores[day.toString()]
     PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
@@ -1073,8 +1090,8 @@ private fun ProductivityScreen(
                     fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 selectedApps.forEach { appId ->
-                    val appName = apps.firstOrNull { it.id == appId }?.name ?: if (appId == "task-tracker") "Tasks" else appId
-                    val value = if (appId == "task-tracker") TaskRules.score(tasks, selectedDay.toString()) else null
+                    val appName = apps.firstOrNull { it.id == appId }?.name ?: appId
+                    val value = appScores[appId]
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(appName, fontSize = 12.sp, modifier = Modifier.weight(1f))
                         Text(value?.let { "%.1f%%".format(java.util.Locale.US, it) } ?: "no data", color = Muted, fontSize = 11.sp)
