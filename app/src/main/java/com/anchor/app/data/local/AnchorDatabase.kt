@@ -19,6 +19,12 @@ data class RecordEntity(
     @ColumnInfo(name="last_error") val lastError: String? = null
 )
 
+data class RecordKey(
+    @ColumnInfo(name="app_id") val appId: String,
+    @ColumnInfo(name="record_type") val recordType: String,
+    val id: String
+)
+
 @Entity(tableName = "outbox", indices = [Index(value = ["status", "next_attempt_at"])])
 data class OutboxEntity(
     @PrimaryKey @ColumnInfo(name="op_id") val opId: String,
@@ -82,7 +88,7 @@ interface AnchorDao {
     @Query("SELECT * FROM outbox WHERE status='queued' AND next_attempt_at <= :now ORDER BY created_at LIMIT 100")
     suspend fun queued(now: Long): List<OutboxEntity>
 
-    @Query("UPDATE outbox SET status='queued' WHERE status='sending'")
+    @Query("UPDATE outbox SET status='queued', attempts=attempts+1 WHERE status='sending'")
     suspend fun resetSending()
 
     @Query("SELECT COUNT(*) FROM outbox WHERE status IN ('queued','sending')")
@@ -116,8 +122,21 @@ interface AnchorDao {
     suspend fun useServerVersionForFailedOperation(opId: String) {
         val operation = outboxOperation(opId) ?: return
         deleteOutbox(opId)
-        markPending(operation.appId, operation.recordType, operation.recordId)
+        if (hasPendingFor(operation.appId, operation.recordType, operation.recordId)) {
+            markPending(operation.appId, operation.recordType, operation.recordId)
+        } else {
+            // sync_changes never returns this record again, because its sequence was already
+            // passed. A new snapshot brings the server's copy, or removes a record it never had.
+            discardLocalEdit(operation.appId, operation.recordType, operation.recordId)
+            requestSnapshot()
+        }
     }
+
+    @Query("UPDATE records SET sync_state='synced', last_error=NULL WHERE app_id=:app AND record_type=:type AND id=:id")
+    suspend fun discardLocalEdit(app: String, type: String, id: String)
+
+    @Query("UPDATE sync_state SET snapshot_done=0")
+    suspend fun requestSnapshot()
 
     @Query("UPDATE outbox SET status=:status, attempts=:attempts, next_attempt_at=:next, last_error=:error WHERE op_id=:opId")
     suspend fun updateOutbox(opId: String, status: String, attempts: Int, next: Long, error: String?)
@@ -208,8 +227,17 @@ interface AnchorDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE status IN ('queued','sending','failed')")
     suspend fun pendingCount(): Int
 
-    @Query("DELETE FROM records WHERE sync_state='synced'")
-    suspend fun clearSyncedRecords()
+    @Query("SELECT app_id, record_type, id FROM records WHERE sync_state='synced'")
+    suspend fun syncedKeys(): List<RecordKey>
+
+    @Query("DELETE FROM records WHERE app_id=:app AND record_type=:type AND id=:id AND sync_state='synced'")
+    suspend fun deleteSynced(app: String, type: String, id: String)
+
+    /** Removes synced records that a completed snapshot did not contain. */
+    @Transaction
+    suspend fun removeSyncedExcept(seen: Set<RecordKey>) {
+        syncedKeys().filter { it !in seen }.forEach { deleteSynced(it.appId, it.recordType, it.id) }
+    }
 
     @Query("DELETE FROM records")
     suspend fun clearRecords()
@@ -233,7 +261,7 @@ interface AnchorDao {
         deleteFailedFor(record.appId, record.recordType, record.id)
         val existing = queuedFor(record.appId, record.recordType, record.id)
         val now = System.currentTimeMillis()
-        if (existing != null) {
+        if (existing != null && existing.attempts == 0) {
             putOutbox(existing.copy(
                 action = action,
                 payloadJson = if (action == "delete") null else record.payloadJson,
@@ -243,6 +271,9 @@ interface AnchorDao {
                 lastError = null
             ))
         } else {
+            // An operation that was sent once may have reached the server even when its answer
+            // was lost. Reusing its op_id would make the server ignore this edit as a duplicate.
+            existing?.let { deleteOutbox(it.opId) }
             // Never mutate an operation that may already be in flight. A fresh op_id
             // ensures an acknowledgement for an older edit cannot consume this edit.
             putOutbox(OutboxEntity(

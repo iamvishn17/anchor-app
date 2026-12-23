@@ -20,11 +20,13 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
 
     suspend fun sync() = mutex.withLock {
         val account = auth.accountId() ?: return@withLock
+        // Last line of defence: never send one account's records or changes to another account.
+        val owner = dao.lastAccountId()
+        if (owner != null && owner != account) clearLocalData(context.applicationContext, dao)
         auth.registerDevice()
         var state = dao.syncState(account) ?: SyncStateEntity(account, auth.deviceId())
         dao.resetSending()
         if (!state.snapshotDone) {
-            dao.clearSyncedRecords()
             state = snapshot(state)
         }
         push()
@@ -47,7 +49,9 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                     .firstOrNull { it.optString("id") == packageState.appId }
                     ?: throw IllegalStateException("The installed app registry entry is missing.")
                 val platforms = app.optJSONArray("platforms") ?: JSONArray()
-                val payload = JSONObject()
+                val recordId = AnchorIds.installedAppRecordId(packageState.appId)
+                val current = dao.record("anchor", "installed_app", recordId)
+                val payload = (current?.let { runCatching { JSONObject(it.payloadJson) }.getOrNull() } ?: JSONObject())
                     .put("app_id", packageState.appId)
                     .put("name", app.optString("name"))
                     .put("version", packageState.version)
@@ -56,7 +60,6 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                     .put("signer", app.optString("signer"))
                     .put("platforms", platforms)
                     .put("installed", true)
-                val recordId = AnchorIds.installedAppRecordId(packageState.appId)
                 dao.saveLocalChange(
                     RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()),
                     "upsert"
@@ -76,14 +79,16 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
         var type = ""
         var id = ZERO_UUID
         var seq = 0L
+        val seen = HashSet<RecordKey>()
         while (true) {
             val result = auth.rpc("sync_snapshot", JSONObject().put("p_limit", 500)
                 .put("p_app", app).put("p_type", type).put("p_id", id))
             seq = result.optLong("snapshot_seq", seq)
             val rows = result.optJSONArray("records") ?: JSONArray()
             for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                dao.applyServerRecord(row.toRecord())
+                val record = rows.getJSONObject(i).toRecord()
+                seen += RecordKey(record.appId, record.recordType, record.id)
+                dao.applyServerRecord(record)
             }
             val next = result.optString("next_app")
             if (next.isBlank() || next == "null") break
@@ -91,6 +96,8 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             type = result.optString("next_type")
             id = result.optString("next_id")
         }
+        // Only now: a snapshot that breaks off half-way must not empty the phone.
+        dao.removeSyncedExcept(seen)
         return initial.copy(lastSeq = seq, snapshotSeq = seq, snapshotDone = true,
             lastSuccessAt = System.currentTimeMillis(), lastError = null).also { dao.putSyncState(it) }
     }

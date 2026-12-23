@@ -140,7 +140,9 @@ class MainActivity : ComponentActivity() {
                         if (account == null && auth.consumeSessionExpired()) {
                             authMessage = "Please sign in again. Your unsent changes are still on this phone."
                         }
-                        signedIn = account != null
+                        // Signing in is reported by the sign-in page, after it has removed another
+                        // account's local data. Reacting here would close that page too early.
+                        if (account == null) signedIn = false
                     }
                 }
                 LaunchedEffect(signedIn) {
@@ -256,15 +258,16 @@ class TaskDatabase(
     fun observeWidgetLayout(surface: String): Flow<List<String>> {
         val id = AnchorIds.anchorRecordId("layout:$surface")
         return dao.observeRecord("anchor", "layout", id).map { row ->
-            if (row == null) return@map if (surface == "dashboard")
-                listOf("task-tracker::today") else listOf("task-tracker::open-tasks")
-            WidgetLayoutEditor.placements(row.payloadJson)
+            WidgetLayoutEditor.placements(row?.payloadJson ?: defaultLayout(surface))
         }
     }
+    private fun defaultLayout(surface: String): String = WidgetLayoutEditor.change(
+        "{}", "task-tracker", if (surface == "dashboard") "today" else "open-tasks", add = true
+    )
     suspend fun changeWidgetPlacement(surface: String, app: String, widget: String, add: Boolean) {
         val id = AnchorIds.anchorRecordId("layout:$surface")
         val current = dao.record("anchor", "layout", id)
-        val payload = WidgetLayoutEditor.change(current?.payloadJson ?: "{}", app, widget, add)
+        val payload = WidgetLayoutEditor.change(current?.payloadJson ?: defaultLayout(surface), app, widget, add)
         dao.saveLocalChange(
             RecordEntity("anchor", "layout", id, payload, System.currentTimeMillis()), "upsert"
         )
@@ -277,7 +280,10 @@ class TaskDatabase(
     }
     suspend fun saveProductivityApps(apps: List<String>) {
         val id = AnchorIds.anchorRecordId("productivity-apps")
-        val payload = JSONObject().put("apps", JSONArray(apps.distinct()))
+        // Weights, target, days off and colours are set on the PC. Keep them.
+        val current = dao.record("anchor", "productivity", id)
+        val payload = (current?.let { runCatching { JSONObject(it.payloadJson) }.getOrNull() } ?: JSONObject())
+            .put("apps", JSONArray(apps.distinct()))
         dao.saveLocalChange(RecordEntity("anchor", "productivity", id, payload.toString(), System.currentTimeMillis()), "upsert")
     }
     suspend fun registerInstalledApp(app: InstalledApp, auth: AnchorAuth) {
@@ -427,7 +433,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             if (tablet) {
                 TabletHeader(section, onSelect = { section = it; selectedApp = null }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { showSyncPanel = true })
             } else {
-                PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+                PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { showSyncPanel = true })
             }
             AnimatedContent(
                 targetState = section to selectedApp,

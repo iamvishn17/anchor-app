@@ -12,6 +12,11 @@ suspend fun clearAccountData(context: Context, dao: AnchorDao) {
     val app = context.applicationContext
     WorkManager.getInstance(app).cancelUniqueWork("anchor-periodic-sync")
     WorkManager.getInstance(app).cancelUniqueWork("anchor-sync-now")
+    clearLocalData(app, dao)
+}
+
+/** The same cleanup without stopping the workers, so that a sync can call it safely. */
+internal suspend fun clearLocalData(app: Context, dao: AnchorDao) {
     dao.clearRecords()
     dao.clearOutbox()
     dao.clearSyncState()

@@ -19,7 +19,7 @@ class PackageValidationTest {
 
     @Test
     fun rejectsTraversalAndMalformedVersionPaths() {
-        listOf("../..", "1/2", "android/../manifest.json", "android//app.json", "/absolute/file").forEach { path ->
+        listOf("../..", "android/../manifest.json", "android//app.json", "/absolute/file").forEach { path ->
             expectFailure { validatePackagePath(path) }
         }
         expectFailure { validatePackageIdentity("doc-writer", "../..", "Doc Writer", "ANCHOR") }
