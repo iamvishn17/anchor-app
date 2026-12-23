@@ -20,3 +20,16 @@ suspend fun clearAccountData(context: Context, dao: AnchorDao) {
     File(app.filesDir, "extensions").deleteRecursively()
     File(app.filesDir, "packages").deleteRecursively()
 }
+
+/**
+ * Prevents account-local records and installed packages from crossing account boundaries.
+ * A same-account reauthentication keeps its unsent local state.
+ */
+internal fun shouldClearAccountData(
+    previousAccount: String?,
+    newAccount: String?,
+    accountChanged: Boolean,
+    hasLocalData: Boolean
+): Boolean = accountChanged ||
+    (previousAccount != null && previousAccount != newAccount) ||
+    (previousAccount == null && hasLocalData)
