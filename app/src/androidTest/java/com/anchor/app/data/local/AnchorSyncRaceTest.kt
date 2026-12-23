@@ -5,10 +5,46 @@ import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class AnchorSyncRaceTest {
+    @Test
+    fun oversizedAndInvalidRecordTypesAreRejectedBeforeAnyWrite() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AnchorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.dao()
+            try {
+                dao.saveLocalChange(
+                    RecordEntity("notes-app", "note", "large", "x".repeat(60_001), 1),
+                    "upsert"
+                )
+                throw AssertionError("Oversized payload should be rejected.")
+            } catch (_: IllegalArgumentException) {
+                // Expected.
+            }
+            assertNull(dao.record("notes-app", "note", "large"))
+            assertTrue(dao.queued(System.currentTimeMillis()).isEmpty())
+
+            try {
+                dao.saveLocalChange(
+                    RecordEntity("notes-app", "Bad-Type", "invalid", "{}", 2),
+                    "upsert"
+                )
+                throw AssertionError("Invalid record type should be rejected.")
+            } catch (_: IllegalArgumentException) {
+                // Expected.
+            }
+            assertNull(dao.record("notes-app", "Bad-Type", "invalid"))
+        } finally {
+            database.close()
+        }
+    }
+
     @Test
     fun acknowledgementAndPullCannotReplaceAnEditMadeWhileSending() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
