@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -444,9 +446,16 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var confirmSignOut by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
-    var section by remember { mutableStateOf(Section.DASHBOARD) }
+    BackHandler(enabled = showSettings || selectedApp != null || section != Section.DASHBOARD) {
+        when {
+            showSettings -> showSettings = false
+            selectedApp != null -> selectedApp = null
+            else -> section = Section.DASHBOARD
+        }
+    }
+    var section by rememberSaveable { mutableStateOf(Section.DASHBOARD) }
     var apps by remember { mutableStateOf(loadApps(context)) }
-    var selectedApp by remember { mutableStateOf<String?>(null) }
+    var selectedApp by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var taskVersion by remember { mutableIntStateOf(0) }
@@ -531,7 +540,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
         val tablet = maxWidth >= 760.dp
         Column(Modifier.fillMaxSize()) {
             if (tablet) {
-                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync(showResult = true) })
+                TabletHeader(section, onSelect = { section = it; selectedApp = null }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync(showResult = true) })
             } else {
                 PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
             }
@@ -582,7 +591,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 }
             }
         }
-        if (!tablet) {
+        if (!tablet && selectedApp == null) {
             PhoneFloatingControls(
                 section = section,
                 onSelect = { section = it; selectedApp = null },
@@ -1029,16 +1038,16 @@ private fun ServicesScreen(
 
 @Composable
 private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChanged: () -> Unit, onBack: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var due by remember { mutableStateOf("") }
-    var priority by remember { mutableIntStateOf(1) }
-    var filter by remember { mutableStateOf("Open") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var due by rememberSaveable { mutableStateOf("") }
+    var priority by rememberSaveable { mutableIntStateOf(1) }
+    var filter by rememberSaveable { mutableStateOf("Open") }
     var validation by remember { mutableStateOf<String?>(null) }
     var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
-    var windowStart by remember { mutableStateOf(TaskRules.weekStart()) }
-    var selectedDay by remember { mutableStateOf(java.time.LocalDate.now()) }
-    var showDatePanel by remember { mutableStateOf(false) }
-    var dateDraft by remember { mutableStateOf(windowStart.toString()) }
+    var windowStart by rememberSaveable { mutableStateOf(TaskRules.weekStart()) }
+    var selectedDay by rememberSaveable { mutableStateOf(java.time.LocalDate.now()) }
+    var showDatePanel by rememberSaveable { mutableStateOf(false) }
+    var dateDraft by rememberSaveable { mutableStateOf(windowStart.toString()) }
     var deleteTarget by remember { mutableStateOf<TaskItem?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(revision) { tasks = db.all() }
