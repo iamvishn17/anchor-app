@@ -203,7 +203,7 @@ fun AncPackageWidget(
         Text("This package widget is unavailable.")
         return
     }
-    val rows by dao.observeRecords().collectAsState(initial = emptyList())
+    val rows by dao.observeRecords(appId, definition.recordType).collectAsState(initial = emptyList())
     val appRows = rows.filter { it.appId == appId && !it.deleted }
     val scope = rememberCoroutineScope()
     val content = screenNodes(widget)
