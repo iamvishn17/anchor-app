@@ -153,8 +153,11 @@ class MainActivity : ComponentActivity() {
             val manifest = JSONObject(manifestText)
             val id = manifest.optString("id")
             val name = manifest.optString("name", id)
-            val version = manifest.optString("version", "0.0.0")
-            require(id.matches(Regex("[a-z0-9][a-z0-9-]{1,47}"))) { "Invalid application ID." }
+            val version = manifest.optString("version", "")
+            val publisher = manifest.optString("publisher", "")
+            require(id.matches(Regex("[a-z0-9][a-z0-9-]{1,47}")) && id != "anchor") { "Invalid application ID." }
+            require(version.matches(Regex("[0-9A-Za-z][0-9A-Za-z.+-]{0,31}"))) { "Invalid application version." }
+            require(name.isNotBlank() && publisher.isNotBlank()) { "Package name and publisher are required." }
             require(manifest.optInt("format", 0) in 1..2) { "Unsupported .anc package format." }
             require(temp.length() <= 50L * 1024 * 1024) { "This package exceeds the 50 MB Supabase package limit." }
 
@@ -166,7 +169,10 @@ class MainActivity : ComponentActivity() {
                 val item = declared.getJSONObject(i)
                 val path = item.getString("path")
                 require(declaredPaths.add(path)) { "The package lists $path more than once." }
-                require(!path.startsWith("/") && !path.split("/").contains("..") && !path.contains('\\') && !path.contains(':')) { "Unsafe package path: $path" }
+                val pathParts = path.split("/")
+                require(path.isNotBlank() && !path.startsWith("/") &&
+                    pathParts.all { it.isNotEmpty() && it != "." && it != ".." } &&
+                    !path.contains('\\') && !path.contains(':')) { "Unsafe package path: $path" }
                 val extension = path.substringAfterLast('.', "").lowercase()
                 require(extension in setOf("py", "json", "txt", "md", "qss", "png", "svg")) { "Unsupported package file type: $path" }
                 if (manifest.optInt("format") == 2) {
@@ -187,7 +193,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val target = File(filesDir, "extensions/$id/$version")
+            val extensionsRoot = File(filesDir, "extensions").canonicalFile
+            val target = File(extensionsRoot, "$id/$version").canonicalFile
+            require(target.parentFile?.parentFile == extensionsRoot &&
+                target.parentFile?.name == id && target.name == version) {
+                "Unsafe application installation folder."
+            }
             if (target.exists()) target.deleteRecursively()
             require(target.mkdirs() || target.isDirectory) { "Could not create the application folder." }
             for (i in 0 until declared.length()) {
@@ -220,10 +231,8 @@ class MainActivity : ComponentActivity() {
                     ?: throw IllegalArgumentException("The Android implementation file is missing.")
                 val appSpec = JSONObject(zip.getInputStream(androidEntry).bufferedReader().use { it.readText() })
                 require(appSpec.optString("runtime") == "anchor.compose-schema.v1" &&
-                    appSpec.optInt("schema") == 2 && appSpec.optString("app_id") == id &&
-                    appSpec.has("fields") && appSpec.has("screens") && appSpec.has("widgets") &&
-                    appSpec.optString("record_type").isNotBlank()) {
-                    "This Android descriptor does not match the ANCHOR Compose schema 2 contract."
+                    appSpec.optString("app_id") == id) {
+                    "The Android descriptor must contain a supported runtime and matching app_id."
                 }
                 // The schema is platform-neutral. A package can be installed even when this
                 // Android release has not yet implemented one of its declared screen types.
@@ -242,6 +251,9 @@ class MainActivity : ComponentActivity() {
             val iconPath = declaredAndroidIcon
                 ?: if (manifest.optInt("format") == 2 && declaredPaths.contains("android/icon.png")) "android/icon.png"
                 else manifest.optString("icon")
+            require(iconPath.isBlank() || iconPath in declaredPaths) {
+                "The Android icon must be included in the package file list."
+            }
             val app = JSONObject().put("id", id).put("name", name).put("version", version)
                 .put("description", manifest.optString("description"))
                 .put("publisher", manifest.optString("publisher"))
