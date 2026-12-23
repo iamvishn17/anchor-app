@@ -308,6 +308,7 @@ class TaskDatabase(context: android.content.Context) {
         )
     }
     suspend fun unregisterApp(appId: String) {
+        dao.deletePackageState(appId)
         val recordId = AnchorIds.installedAppRecordId(appId)
         val current = dao.record("anchor", "installed_app", recordId) ?: return
         val payload = JSONObject(current.payloadJson).put("app_id", appId).put("installed", false)
