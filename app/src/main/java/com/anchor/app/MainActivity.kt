@@ -448,7 +448,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    activeApp == "task-tracker" -> TasksScreen(
+                    NativeAppRegistry.isNativeApp(activeApp) && activeApp == "task-tracker" -> TasksScreen(
                         taskDb, taskVersion, tablet,
                         onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) },
                         onBack = { selectedApp = null }
@@ -470,7 +470,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                         apps, tablet, context,
                         onInstall = { picker.launch(arrayOf("*/*")) },
                         onOpen = { app ->
-                            val canOpen = app.id == "task-tracker" || (app.androidSupport &&
+                            val canOpen = NativeAppRegistry.isNativeApp(app.id) || (app.androidSupport &&
                                 com.anchor.app.runtime.AncDefinitionLoader.canOpen(context, app.id, app.version))
                             if (canOpen) selectedApp = app.id
                             else notice = if (app.androidSupport) "This app needs a newer version of ANCHOR."
