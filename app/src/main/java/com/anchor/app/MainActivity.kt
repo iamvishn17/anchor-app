@@ -91,6 +91,11 @@ internal var Red = Color(0xFFD94B4B)
 internal var CardBg = Color.White
 internal var IsDark = false
 
+private val localDateSaver = androidx.compose.runtime.saveable.Saver<java.time.LocalDate, String>(
+    save = { it.toString() },
+    restore = { java.time.LocalDate.parse(it) }
+)
+
 class MainActivity : ComponentActivity() {
     private lateinit var taskDb: TaskDatabase
 
@@ -1044,8 +1049,8 @@ private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChan
     var filter by rememberSaveable { mutableStateOf("Open") }
     var validation by remember { mutableStateOf<String?>(null) }
     var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
-    var windowStart by rememberSaveable { mutableStateOf(TaskRules.weekStart()) }
-    var selectedDay by rememberSaveable { mutableStateOf(java.time.LocalDate.now()) }
+    var windowStart by rememberSaveable(stateSaver = localDateSaver) { mutableStateOf(TaskRules.weekStart()) }
+    var selectedDay by rememberSaveable(stateSaver = localDateSaver) { mutableStateOf(java.time.LocalDate.now()) }
     var showDatePanel by rememberSaveable { mutableStateOf(false) }
     var dateDraft by rememberSaveable { mutableStateOf(windowStart.toString()) }
     var deleteTarget by remember { mutableStateOf<TaskItem?>(null) }
