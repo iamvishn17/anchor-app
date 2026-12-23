@@ -130,16 +130,22 @@ internal fun ProductivityWidget(
     modifier: Modifier = Modifier
 ) {
     CoreWidgetTile(if (gauge) "Productivity score" else "Productivity", "ANCHOR", onRemove, modifier) {
-        val score = TaskRules.score(tasks, TaskRules.today())
+        val days = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
+        val reader = remember(tasks) { RecordReader { tasks } }
+        val scores by produceState<Map<String, Double?>>(initialValue = emptyMap(), tasks) {
+            val result = mutableMapOf<String, Double?>()
+            for (day in days) result[day.toString()] = NativeAppRegistry.score(day, reader)
+            value = result
+        }
+        val score = scores[LocalDate.now().toString()]
         if (gauge) {
             Box(Modifier.fillMaxWidth().weight(1f).clickable { onOpen() }, contentAlignment = Alignment.Center) {
                 Text("${"%.1f".format(java.util.Locale.US, score ?: 0.0)}%", fontSize = 25.sp, fontWeight = FontWeight.Bold)
             }
         } else {
-            val days = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
                 days.forEach { day ->
-                    val value = TaskRules.score(tasks, day.toString())
+                    val value = scores[day.toString()]
                     Column(Modifier.weight(1f).clickable { onOpen() }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
                             Box(Modifier.fillMaxWidth(.65f).height(((value ?: 0.0) * .75).toInt().coerceAtLeast(if (value == null) 0 else 3).dp)
@@ -151,7 +157,7 @@ internal fun ProductivityWidget(
                 }
             }
         }
-        Text(if (score == null) "No tasks due today" else "Today's score", fontSize = 10.sp, color = Muted)
+        Text(if (score == null) "No productivity data today" else "Today's score", fontSize = 10.sp, color = Muted)
     }
 }
 
