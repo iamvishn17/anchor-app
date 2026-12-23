@@ -27,7 +27,7 @@ jobs:
           gradle-version: "8.9"
       - name: Read app version
         id: app-version
-        run: echo "name=$(sed -n 's/.*versionName = \"\\([^\"]*\\)\".*/\\1/p' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+        run: echo "name=$(awk -F '"' '/versionName =/ {print $2}' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Run JVM tests
