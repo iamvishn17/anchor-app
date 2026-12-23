@@ -243,9 +243,11 @@ class AnchorScreensTest {
         waitFor("Physics report"); picture("60-docs")
         tap("Physics report"); waitFor("Edit"); Thread.sleep(1500); picture("61-document")
         tap("Edit"); rule.waitUntil(10_000) { rule.onAllNodesWithText("Normal text ▾").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithText("Done").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(1200)
-        InstrumentationRegistry.getInstrumentation().sendStringSync("Typed on the phone")
+        for (letter in "Typed on the phone, twice. ") { InstrumentationRegistry.getInstrumentation().sendStringSync(letter.toString()); Thread.sleep(70) }
         Thread.sleep(700); picture("62-editing")
-        rule.waitUntil(15_000) { runBlocking { DocStore(context, dao).let { it.html(it.document("doc-1")!!) } }.contains("Typed on the phone") }
+        fun text() = runBlocking { DocStore(context, dao).let { it.html(it.document("doc-1")!!) } }
+        runCatching { rule.waitUntil(8_000) { text().contains("Typed on the phone, twice.") } }
+        assert(text().contains("Typed on the phone, twice.")) { "The text begins with: ${text().take(400)}" }
         val saved = runBlocking { DocStore(context, dao).document("doc-1")!! }
         assertEquals(setOf("College"), runBlocking { dao.records("doc-writer", "family") }.map { JSONObject(it.payloadJson).getString("name") }.toSet())
         assert(saved.words > 300) { "words ${saved.words}" }

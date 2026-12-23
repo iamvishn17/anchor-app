@@ -62,7 +62,7 @@ private fun ScoreBars(report: ProductivityReport, days: List<LocalDate>, chosen:
             days.forEach { day ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(if (!narrow) day.dayOfWeek.name.take(1) else if (day.dayOfMonth % 5 == 0) day.dayOfMonth.toString() else "",
-                        fontSize = narrowText(11), maxLines = 1, softWrap = false, color = if (day == chosen) Ink else Muted) }
+                        Modifier.wrapContentWidth(unbounded = true), fontSize = narrowText(11), maxLines = 1, softWrap = false, color = if (day == chosen) Ink else Muted) }
             }
         }
     }

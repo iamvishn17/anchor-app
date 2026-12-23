@@ -113,7 +113,7 @@ internal fun AppsScreen(
         if (elsewhere.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
             Text("On your PC", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("These apps run on Windows. Their productivity is counted here too.", color = Muted, fontSize = 13.sp)
+            Text("These apps run on Windows. Those that keep a score count in Productivity here too.", color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             grid(elsewhere.map { app -> { AppCell(app.name, null, {}, faded = false) { MarketIcon(app.name, icons[app.id].orEmpty(), 72) } } })
         }
