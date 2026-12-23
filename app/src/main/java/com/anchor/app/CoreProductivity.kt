@@ -191,7 +191,8 @@ private data class PackageWidgetInfo(
     val appVersion: String,
     val widgetId: String,
     val title: String,
-    val description: String
+    val description: String,
+    val native: Boolean = false
 )
 
 @Composable
@@ -203,7 +204,20 @@ internal fun WidgetArea(
     val dao = remember { AnchorDatabase.get(context).dao() }
     val scope = rememberCoroutineScope()
     val packageWidgets = remember(apps, surface) {
-        apps.filter { it.androidSupport }.flatMap { app ->
+        val native = apps.flatMap { app ->
+            NativeAppRegistry.widgets(app.id).filter { it.surface == surface }.map { widget ->
+                PackageWidgetInfo(
+                    placement = "${app.id}::${widget.id}",
+                    appId = app.id,
+                    appVersion = app.version,
+                    widgetId = widget.id,
+                    title = widget.title,
+                    description = widget.description,
+                    native = true
+                )
+            }
+        }
+        val declarative = apps.filter { it.androidSupport && !NativeAppRegistry.isNativeApp(it.id) }.flatMap { app ->
             runCatching { AncDefinitionLoader.load(context, app.id, app.version).widgets }
                 .getOrDefault(emptyList())
                 .mapNotNull { widget ->
@@ -219,6 +233,7 @@ internal fun WidgetArea(
                     )
                 }
         }
+        native + declarative
     }
     val allowed = remember(packageWidgets) { packageWidgets.map { it.placement }.toSet() }
     val defaultPlacements = if (surface == "dashboard") listOf("task-tracker::today")
@@ -270,7 +285,20 @@ internal fun WidgetArea(
                                                     Icon(Icons.Rounded.Close, "Remove widget", tint = Muted, modifier = Modifier.size(15.dp))
                                                 }
                                             }
-                                            AncPackageWidget(context, item.appId, item.appVersion, item.widgetId, dao)
+                                            if (item.native) {
+                                                when (item.widgetId) {
+                                                    "today" -> TasksTodayWidget(
+                                                        tasks, onOpenTasks,
+                                                        onRemove = { changePlacement(placement, false) }
+                                                    )
+                                                    "open-tasks" -> OpenTasksWidget(
+                                                        tasks, onTaskComplete,
+                                                        onRemove = { changePlacement(placement, false) }
+                                                    )
+                                                }
+                                            } else {
+                                                AncPackageWidget(context, item.appId, item.appVersion, item.widgetId, dao)
+                                            }
                                         }
                                     }
                                 }
