@@ -1,5 +1,8 @@
 package com.anchor.app.auth
 
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.runner.RunWith
+
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.anchor.app.testutil.LocalTestHttpServer
@@ -10,6 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@RunWith(AndroidJUnit4::class)
 class AnchorAuthExpiryTest {
     @Test
     fun invalidRefreshTokenEndsSessionAndPublishesExpiry() = runBlocking(Dispatchers.IO) {
