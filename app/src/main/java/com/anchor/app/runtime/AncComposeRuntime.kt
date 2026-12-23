@@ -136,10 +136,10 @@ fun AncAppWorkspace(
     val definition = loaded.getOrThrow()
     val rows by dao.observeRecords(appId, definition.recordType).collectAsState(initial = emptyList())
     val appRows = rows.filter { it.appId == appId && !it.deleted }
-    val values = remember(appId, version) { mutableStateMapOf<String, String>() }
+    val values = rememberSaveable(appId, version, saver = stringMapSaver) { mutableStateMapOf<String, String>() }
     val scope = rememberCoroutineScope()
     val firstScreenId = definition.screens.first().optString("id", "home")
-    var screenStack by remember(appId, version) { mutableStateOf(listOf(firstScreenId)) }
+    var screenStack by rememberSaveable(appId, version, stateSaver = stringListSaver) { mutableStateOf(listOf(firstScreenId)) }
     val activeScreenId = screenStack.last()
     BackHandler(enabled = screenStack.size > 1) {
         screenStack = screenStack.dropLast(1)
@@ -344,6 +344,15 @@ private fun AncNode(
         }
     }
 }
+
+private val stringMapSaver = androidx.compose.runtime.saveable.Saver<MutableMap<String, String>, HashMap<String, String>>(
+    save = { HashMap(it) },
+    restore = { saved -> mutableStateMapOf<String, String>().apply { putAll(saved) } }
+)
+private val stringListSaver = androidx.compose.runtime.saveable.listSaver<List<String>, String>(
+    save = { it },
+    restore = { it.toList() }
+)
 
 private fun screenNodes(screen: JSONObject): JSONArray {
     // Screens and widgets may expose their root as a node, an array, or a named layout.
