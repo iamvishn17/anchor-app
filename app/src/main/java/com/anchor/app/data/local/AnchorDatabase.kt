@@ -94,6 +94,29 @@ interface AnchorDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE status='failed'")
     fun observeFailedCount(): Flow<Int>
 
+    @Query("SELECT * FROM outbox WHERE status='failed' ORDER BY created_at")
+    fun observeFailedOperations(): Flow<List<OutboxEntity>>
+
+    @Query("SELECT * FROM outbox WHERE op_id=:opId LIMIT 1")
+    suspend fun outboxOperation(opId: String): OutboxEntity?
+
+    @Query("UPDATE records SET sync_state='pending', last_error=NULL WHERE app_id=:app AND record_type=:type AND id=:id")
+    suspend fun markPending(app: String, type: String, id: String)
+
+    @Transaction
+    suspend fun retryFailedOperation(opId: String) {
+        val operation = outboxOperation(opId) ?: return
+        updateOutbox(opId, "queued", 0, 0, null)
+        markPending(operation.appId, operation.recordType, operation.recordId)
+    }
+
+    @Transaction
+    suspend fun useServerVersionForFailedOperation(opId: String) {
+        val operation = outboxOperation(opId) ?: return
+        deleteOutbox(opId)
+        markPending(operation.appId, operation.recordType, operation.recordId)
+    }
+
     @Query("UPDATE outbox SET status=:status, attempts=:attempts, next_attempt_at=:next, last_error=:error WHERE op_id=:opId")
     suspend fun updateOutbox(opId: String, status: String, attempts: Int, next: Long, error: String?)
 
