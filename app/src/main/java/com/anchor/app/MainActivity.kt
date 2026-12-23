@@ -80,6 +80,7 @@ import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.data.sync.AnchorSyncScheduler
 import com.anchor.app.data.sync.AnchorSyncEngine
 import com.anchor.app.runtime.AncAppWorkspace
+import com.anchor.app.packages.PackageInstaller
 
 internal var Ink = Color(0xFF17191C)
 internal var Muted = Color(0xFF777D86)
@@ -152,134 +153,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun installAnc(uri: Uri): String {
-        val temp = File(cacheDir, "incoming.anc")
-        contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
-            ?: throw IllegalArgumentException("Could not read the selected package.")
-        if (temp.length() > 50L * 1024 * 1024) throw IllegalArgumentException("Package exceeds the 50 MB limit.")
+    private suspend fun installAnc(uri: Uri): String = PackageInstaller(applicationContext).install(uri)
 
-        ZipFile(temp).use { zip ->
-            val manifestEntry = zip.getEntry("manifest.json")
-                ?: throw IllegalArgumentException("This .anc package has no manifest.json.")
-            val manifestText = zip.getInputStream(manifestEntry).bufferedReader().use { it.readText() }
-            val manifest = JSONObject(manifestText)
-            val id = manifest.optString("id")
-            val name = manifest.optString("name", id)
-            val version = manifest.optString("version", "")
-            val publisher = manifest.optString("publisher", "")
-            require(id.matches(Regex("[a-z0-9][a-z0-9-]{1,47}")) && id != "anchor") { "Invalid application ID." }
-            require(version.matches(Regex("[0-9A-Za-z][0-9A-Za-z.+-]{0,31}"))) { "Invalid application version." }
-            require(name.isNotBlank() && publisher.isNotBlank()) { "Package name and publisher are required." }
-            require(manifest.optInt("format", 0) in 1..2) { "Unsupported .anc package format." }
-            require(temp.length() <= 50L * 1024 * 1024) { "This package exceeds the 50 MB Supabase package limit." }
-
-            val declared = manifest.optJSONArray("files") ?: JSONArray()
-            require(declared.length() > 0) { "The package does not declare any files." }
-            val declaredPaths = mutableSetOf<String>()
-            var total = 0L
-            for (i in 0 until declared.length()) {
-                val item = declared.getJSONObject(i)
-                val path = item.getString("path")
-                require(declaredPaths.add(path)) { "The package lists $path more than once." }
-                val pathParts = path.split("/")
-                require(path.isNotBlank() && !path.startsWith("/") &&
-                    pathParts.all { it.isNotEmpty() && it != "." && it != ".." } &&
-                    !path.contains('\\') && !path.contains(':')) { "Unsafe package path: $path" }
-                val extension = path.substringAfterLast('.', "").lowercase()
-                require(extension in setOf("py", "json", "txt", "md", "qss", "png", "svg")) { "Unsupported package file type: $path" }
-                if (manifest.optInt("format") == 2) {
-                    require(path.startsWith("windows/app/") || path.startsWith("android/")) { "Invalid format-2 package path: $path" }
-                } else {
-                    require(path.startsWith("app/")) { "Legacy packages may only contain app/ files." }
-                }
-                val entry = zip.getEntry("files/$path") ?: zip.getEntry(path)
-                    ?: throw IllegalArgumentException("Package file missing: $path")
-                total += entry.size
-                require(total <= 100L * 1024 * 1024) { "Unpacked package exceeds 100 MB." }
-                val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                val expected = item.optString("sha256")
-                if (manifest.optInt("format") == 2) require(expected.matches(Regex("[0-9a-fA-F]{64}"))) { "Missing checksum for $path." }
-                if (expected.isNotBlank()) {
-                    val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                    require(actual.equals(expected, ignoreCase = true)) { "Checksum failed for $path." }
-                }
-            }
-
-            val extensionsRoot = File(filesDir, "extensions").canonicalFile
-            val target = File(extensionsRoot, "$id/$version").canonicalFile
-            require(target.parentFile?.parentFile == extensionsRoot &&
-                target.parentFile?.name == id && target.name == version) {
-                "Unsafe application installation folder."
-            }
-            if (target.exists()) target.deleteRecursively()
-            require(target.mkdirs() || target.isDirectory) { "Could not create the application folder." }
-            for (i in 0 until declared.length()) {
-                val item = declared.getJSONObject(i)
-                val path = item.getString("path")
-                val entry = zip.getEntry("files/$path") ?: zip.getEntry(path)!!
-                val out = File(target, path)
-                require(out.canonicalPath.startsWith(target.canonicalPath + File.separator)) { "Unsafe output path." }
-                out.parentFile?.mkdirs()
-                zip.getInputStream(entry).use { input -> out.outputStream().use { output -> input.copyTo(output) } }
-            }
-
-            val packageDir = File(filesDir, "packages").apply { mkdirs() }
-            val savedPackage = File(packageDir, "$id-$version.anc")
-            temp.copyTo(savedPackage, overwrite = true)
-            val packageSha = MessageDigest.getInstance("SHA-256").digest(savedPackage.readBytes())
-                .joinToString("") { "%02x".format(it) }
-            val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
-            val platformList = manifest.optJSONArray("platforms") ?: JSONArray().put("windows")
-            val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
-            val declaresAndroid = (0 until platformList.length()).any { platformList.optString(it) == "android" }
-            val androidSupported = if (declaresAndroid && androidImplementation != null) {
-                val androidEntryPath = androidImplementation.optString("entry")
-                require(androidEntryPath in declaredPaths) { "The Android entry is not covered by the package checksum list." }
-                require(androidImplementation.optString("runtime") == "anchor.compose-schema.v1" &&
-                    androidEntryPath.startsWith("android/") && androidEntryPath.endsWith(".json")) {
-                    "This package declares an unsupported Android runtime."
-                }
-                val androidEntry = zip.getEntry("files/$androidEntryPath")
-                    ?: throw IllegalArgumentException("The Android implementation file is missing.")
-                val appSpec = JSONObject(zip.getInputStream(androidEntry).bufferedReader().use { it.readText() })
-                require(appSpec.optString("runtime") == "anchor.compose-schema.v1" &&
-                    appSpec.optString("app_id") == id) {
-                    "The Android descriptor must contain a supported runtime and matching app_id."
-                }
-                // The schema is platform-neutral. A package can be installed even when this
-                // Android release has not yet implemented one of its declared screen types.
-                true
-            } else false
-            require(!declaresAndroid || androidSupported) { "The package declares Android support but has no supported Android implementation." }
-            val registry = File(filesDir, "installed-apps.json")
-            val old = if (registry.exists()) JSONArray(registry.readText()) else JSONArray()
-            val updated = JSONArray()
-            for (i in 0 until old.length()) {
-                val existing = old.getJSONObject(i)
-                if (existing.optString("id") != id) updated.put(existing)
-            }
-            val declaredAndroidIcon = manifest.optJSONObject("icons")?.optString("android")
-                ?.takeIf { it.isNotBlank() }
-            val iconPath = declaredAndroidIcon
-                ?: if (manifest.optInt("format") == 2 && declaredPaths.contains("android/icon.png")) "android/icon.png"
-                else manifest.optString("icon")
-            require(iconPath.isBlank() || iconPath in declaredPaths) {
-                "The Android icon must be included in the package file list."
-            }
-            val app = JSONObject().put("id", id).put("name", name).put("version", version)
-                .put("description", manifest.optString("description"))
-                .put("publisher", manifest.optString("publisher"))
-                .put("installedAt", System.currentTimeMillis())
-                .put("path", "extensions/$id/$version")
-                .put("packagePath", savedPackage.absolutePath)
-                .put("sha256", packageSha).put("signer", signer).put("platforms", platformList)
-                .put("androidSupport", androidSupported).put("iconPath", iconPath)
-            updated.put(app)
-            registry.writeText(updated.toString(2))
-            temp.delete()
-            return "$name installed successfully."
-        }
-    }
 }
 
 data class InstalledApp(
@@ -440,7 +315,7 @@ data class TaskItem(
 private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
 
 @Composable
-private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String) {
+private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: suspend (Uri) -> String) {
     val context = LocalContext.current
     val appScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -521,22 +396,24 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            try {
-                notice = install(uri)
-                apps = loadApps(context)
-                apps.lastOrNull()?.let { installed ->
-                    appScope.launch {
-                        try {
-                            withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.registerInstalledApp(installed, auth) }
-                            AnchorSyncScheduler.runNow(context)
-                        } catch (e: Exception) {
-                            error = "Installed locally, but package sync could not be completed: ${e.message ?: "connection error"}"
+            appScope.launch {
+                try {
+                    notice = install(uri)
+                    apps = loadApps(context)
+                    apps.lastOrNull()?.let { installed ->
+                        appScope.launch {
+                            try {
+                                withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.registerInstalledApp(installed, auth) }
+                                AnchorSyncScheduler.runNow(context)
+                            } catch (e: Exception) {
+                                error = "Installed locally, but package sync could not be completed: ${e.message ?: "connection error"}"
+                            }
                         }
                     }
+                    section = Section.APPS
+                } catch (e: Exception) {
+                    error = e.message ?: "Installation failed."
                 }
-                section = Section.APPS
-            } catch (e: Exception) {
-                error = e.message ?: "Installation failed."
             }
         }
     }
