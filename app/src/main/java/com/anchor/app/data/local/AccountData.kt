@@ -15,6 +15,7 @@ suspend fun clearAccountData(context: Context, dao: AnchorDao) {
     dao.clearRecords()
     dao.clearOutbox()
     dao.clearSyncState()
+    dao.clearPackageStates()
     File(app.filesDir, "installed-apps.json").delete()
     File(app.filesDir, "extensions").deleteRecursively()
     File(app.filesDir, "packages").deleteRecursively()
