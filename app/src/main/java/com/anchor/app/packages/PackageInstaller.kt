@@ -30,6 +30,9 @@ class PackageInstaller(private val context: Context) {
         var targetBackup: File? = null
         var archiveBackup: File? = null
         var registryBackup: File? = null
+        var targetDir: File? = null
+        var savedArchive: File? = null
+        val registryFile = File(context.filesDir, "installed-apps.json")
         var targetInstalled = false
         var archiveInstalled = false
         var registryInstalled = false
@@ -153,6 +156,7 @@ class PackageInstaller(private val context: Context) {
                 val extensionsRoot = File(context.filesDir, "extensions").canonicalFile
                 val appRoot = File(extensionsRoot, id).canonicalFile
                 val target = File(appRoot, version).canonicalFile
+                targetDir = target
                 require(target.parentFile?.parentFile == extensionsRoot &&
                     target.parentFile?.name == id && target.name == version) {
                     "Unsafe application installation folder."
@@ -196,14 +200,14 @@ class PackageInstaller(private val context: Context) {
                 }
 
                 val packageDir = File(context.filesDir, "packages").apply { mkdirs() }
-                val savedArchive = File(packageDir, "$id-$version.anc")
+                val archiveDestination = File(packageDir, "$id-$version.anc")
+                savedArchive = archiveDestination
                 archiveTemp = File(packageDir, ".$id-$version-$token.tmp")
                 incoming.copyTo(archiveTemp!!, overwrite = true)
                 val packageSha = sha256(archiveTemp!!)
                 val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
 
-                val registry = File(context.filesDir, "installed-apps.json")
-                val oldRegistry = if (registry.isFile) JSONArray(registry.readText()) else JSONArray()
+                val oldRegistry = if (registryFile.isFile) JSONArray(registryFile.readText()) else JSONArray()
                 val updated = JSONArray()
                 for (index in 0 until oldRegistry.length()) {
                     val existing = oldRegistry.getJSONObject(index)
@@ -225,19 +229,19 @@ class PackageInstaller(private val context: Context) {
                     targetBackup = File(appRoot, ".backup-$token")
                     require(target.renameTo(targetBackup!!)) { "Could not preserve the previous app version." }
                 }
-                if (savedArchive.exists()) {
+                if (archiveDestination.exists()) {
                     archiveBackup = File(packageDir, ".backup-$id-$token")
-                    require(savedArchive.renameTo(archiveBackup!!)) { "Could not preserve the previous package archive." }
+                    require(archiveDestination.renameTo(archiveBackup!!)) { "Could not preserve the previous package archive." }
                 }
-                if (registry.exists()) {
+                if (registryFile.exists()) {
                     registryBackup = File(context.filesDir, ".installed-apps-$token.backup")
-                    require(registry.renameTo(registryBackup!!)) { "Could not preserve the previous app registry." }
+                    require(registryFile.renameTo(registryBackup!!)) { "Could not preserve the previous app registry." }
                 }
                 require(staging!!.renameTo(target)) { "Could not activate the new application version." }
                 targetInstalled = true
-                require(archiveTemp!!.renameTo(savedArchive)) { "Could not save the installed package archive." }
+                require(archiveTemp!!.renameTo(archiveDestination)) { "Could not save the installed package archive." }
                 archiveInstalled = true
-                require(registryTemp!!.renameTo(registry)) { "Could not save the installed app registry." }
+                require(registryTemp!!.renameTo(registryFile)) { "Could not save the installed app registry." }
                 registryInstalled = true
 
                 targetBackup?.deleteRecursively()
@@ -247,36 +251,25 @@ class PackageInstaller(private val context: Context) {
                     it.isDirectory && it.name != version && !it.name.startsWith(".")
                 }?.forEach { it.deleteRecursively() }
                 packageDir.listFiles()?.filter {
-                    it.isFile && it.name.startsWith("$id-") && it.name.endsWith(".anc") && it != savedArchive
+                    it.isFile && it.name.startsWith("$id-") && it.name.endsWith(".anc") && it != archiveDestination
                 }?.forEach { it.delete() }
                 return "$name installed successfully."
             }
         } catch (error: Exception) {
-            val extensionsRoot = File(context.filesDir, "extensions")
-            val appId = runCatching { JSONObject(ZipFile(incoming).use { zip ->
-                zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().use { it.readText() }
-            }).optString("id") }.getOrNull()
-            if (targetInstalled && appId != null) {
-                File(extensionsRoot, "$appId/${JSONObject().optString("unused")}").deleteRecursively()
-            }
+            if (targetInstalled) targetDir?.deleteRecursively()
             targetBackup?.let { backup ->
-                val id = backup.parentFile?.name
-                val version = backup.name
-                if (id != null) {
-                    val destination = File(extensionsRoot, "$id/$version")
-                    if (!destination.exists()) backup.renameTo(destination)
-                }
+                val destination = targetDir
+                if (destination != null && !destination.exists()) backup.renameTo(destination)
             }
-            if (archiveInstalled) {
-                val name = archiveTemp?.name?.removePrefix(".")?.substringBeforeLast("-") 
-                if (name != null) File(context.filesDir, "packages/$name.anc").delete()
-            }
+            if (archiveInstalled) savedArchive?.delete()
             archiveBackup?.let { backup ->
-                val destination = File(backup.parentFile, backup.name.removePrefix(".backup-").substringBeforeLast("-") + ".anc")
-                if (!destination.exists()) backup.renameTo(destination)
+                val destination = savedArchive
+                if (destination != null && !destination.exists()) backup.renameTo(destination)
             }
-            if (registryInstalled) File(context.filesDir, "installed-apps.json").delete()
-            registryBackup?.let { if (!File(context.filesDir, "installed-apps.json").exists()) it.renameTo(File(context.filesDir, "installed-apps.json")) }
+            if (registryInstalled) registryFile.delete()
+            registryBackup?.let { backup ->
+                if (!registryFile.exists()) backup.renameTo(registryFile)
+            }
             throw error
         } finally {
             incoming.delete()
