@@ -24,6 +24,10 @@ internal suspend fun clearLocalData(app: Context, dao: AnchorDao) {
     File(app.filesDir, "installed-apps.json").delete()
     File(app.filesDir, "extensions").deleteRecursively()
     File(app.filesDir, "packages").deleteRecursively()
+    File(app.filesDir, "doc-images").deleteRecursively()
+    File(app.filesDir, "market.json").delete()
+    File(app.cacheDir, "shared").deleteRecursively()
+    app.getSharedPreferences("anchor_account_state", Context.MODE_PRIVATE).edit().clear().apply()
 }
 
 /**

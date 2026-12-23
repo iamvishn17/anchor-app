@@ -141,9 +141,11 @@ class TaskDatabase(
     private val dao: com.anchor.app.data.local.AnchorDao = AnchorDatabase.get(context).dao()
 ) {
     private val localTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
-    suspend fun all(): List<TaskItem> = dao.allTasks().map { row ->
+    fun observeAll(): Flow<List<TaskItem>> = dao.observeRecords("task-tracker", "task").map { rows -> rows.mapNotNull { runCatching { item(it) }.getOrNull() } }
+    suspend fun all(): List<TaskItem> = dao.allTasks().map(::item)
+    private fun item(row: RecordEntity): TaskItem {
         val payload = JSONObject(row.payloadJson)
-        TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
+        return TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
             payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""),
             payload.optString("created_at"), payload.optString("finished_at").takeIf { it.isNotBlank() && it != "null" })
     }
@@ -200,18 +202,17 @@ class TaskDatabase(
             RecordEntity("anchor", "layout", id, payload, System.currentTimeMillis()), "upsert"
         )
     }
-    suspend fun productivityApps(): List<String> {
-        val id = AnchorIds.anchorRecordId("productivity-apps")
-        val row = dao.record("anchor", "productivity", id) ?: return listOf("task-tracker")
-        val apps = JSONObject(row.payloadJson).optJSONArray("apps") ?: JSONArray()
-        return (0 until apps.length()).map { apps.optString(it) }
-    }
-    suspend fun saveProductivityApps(apps: List<String>) {
+    suspend fun saveProductivityApps(apps: List<String>, weights: Map<String, Int> = emptyMap()) {
         val id = AnchorIds.anchorRecordId("productivity-apps")
         // Weights, target, days off and colours are set on the PC. Keep them.
         val current = dao.record("anchor", "productivity", id)
         val payload = (current?.let { runCatching { JSONObject(it.payloadJson) }.getOrNull() } ?: JSONObject())
             .put("apps", JSONArray(apps.distinct()))
+        if (weights.isNotEmpty()) {
+            val all = payload.optJSONObject("weights") ?: JSONObject()
+            weights.forEach { (app, weight) -> all.put(app, weight.coerceIn(1, 3)) }
+            payload.put("weights", all)
+        }
         dao.saveLocalChange(RecordEntity("anchor", "productivity", id, payload.toString(), System.currentTimeMillis()), "upsert")
     }
     private val profileId = AnchorIds.anchorRecordId("profile")

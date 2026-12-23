@@ -33,6 +33,10 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
         publishPendingPackages()
         push()
         pull(state)
+        // Neither of these may make a sync fail.
+        runCatching { com.anchor.app.market.AccountApps.removeUninstalled(context.applicationContext, dao) }
+        runCatching { com.anchor.app.market.Market(context.applicationContext, auth).share() }
+        Unit
     }
 
     private suspend fun publishPendingPackages() {

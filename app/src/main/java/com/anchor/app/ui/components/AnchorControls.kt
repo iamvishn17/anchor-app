@@ -81,7 +81,7 @@ internal fun AnchorButton(
 internal fun AnchorTextField(
     value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
     placeholder: String = "", password: Boolean = false, keyboardType: KeyboardType = KeyboardType.Text,
-    onDone: (() -> Unit)? = null
+    onDone: (() -> Unit)? = null, lines: Int = 1
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -89,7 +89,7 @@ internal fun AnchorTextField(
         Text(label, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(5.dp))
         BasicTextField(
-            value = value, onValueChange = onValueChange, singleLine = true, interactionSource = source,
+            value = value, onValueChange = onValueChange, singleLine = lines == 1, minLines = lines, interactionSource = source,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             textStyle = TextStyle(color = Ink, fontSize = 15.sp), cursorBrush = SolidColor(Accent),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,

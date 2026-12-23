@@ -19,6 +19,15 @@ data class RecordEntity(
     @ColumnInfo(name="last_error") val lastError: String? = null
 )
 
+data class RecordStamp(
+    @ColumnInfo(name="app_id") val appId: String,
+    @ColumnInfo(name="record_type") val recordType: String,
+    val id: String,
+    @ColumnInfo(name="updated_at") val updatedAt: Long,
+    val version: Long,
+    @ColumnInfo(name="server_seq") val serverSeq: Long
+)
+
 data class RecordKey(
     @ColumnInfo(name="app_id") val appId: String,
     @ColumnInfo(name="record_type") val recordType: String,
@@ -72,6 +81,13 @@ interface AnchorDao {
 
     @Query("SELECT * FROM records WHERE app_id=:appId AND record_type=:type AND deleted=0 ORDER BY updated_at DESC")
     fun observeRecords(appId: String, type: String): Flow<List<RecordEntity>>
+
+    @Query("SELECT * FROM records WHERE app_id=:appId AND record_type=:type AND deleted=0")
+    suspend fun records(appId: String, type: String): List<RecordEntity>
+
+    /** Which records exist and whether they changed, without reading their contents. */
+    @Query("SELECT app_id, record_type, id, updated_at, version, server_seq FROM records WHERE deleted=0 AND record_type IN (:types)")
+    fun observeStamps(types: List<String>): Flow<List<RecordStamp>>
 
     @Query("SELECT * FROM records WHERE app_id='task-tracker' AND record_type='task' AND deleted=0 ORDER BY updated_at DESC")
     suspend fun allTasks(): List<RecordEntity>

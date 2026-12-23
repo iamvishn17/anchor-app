@@ -46,7 +46,9 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
-          script: gradle --no-daemon connectedDebugAndroidTest
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            gradle --no-daemon connectedDebugAndroidTest
       - name: Print screenshots
         if: always()
         run: |

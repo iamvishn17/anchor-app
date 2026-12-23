@@ -3,6 +3,8 @@ package com.anchor.app.packages
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,11 +19,18 @@ import java.util.zip.ZipFile
  * All archive I/O and filesystem mutations run off the main thread.
  */
 class PackageInstaller(private val context: Context) {
+    /** What a downloaded package must be. A file that says something else is refused. */
+    data class Expected(val id: String, val version: String, val sha256: String)
+
     suspend fun install(uri: Uri): String = withContext(Dispatchers.IO) {
-        installBlocking(uri)
+        lock.withLock { installBlocking(null) { context.contentResolver.openInputStream(uri) } }
     }
 
-    private fun installBlocking(uri: Uri): String {
+    suspend fun install(file: File, expected: Expected): String = withContext(Dispatchers.IO) {
+        lock.withLock { installBlocking(expected) { file.inputStream() } }
+    }
+
+    private fun installBlocking(expected: Expected?, open: () -> java.io.InputStream?): String {
         val token = UUID.randomUUID().toString()
         val incoming = File(context.cacheDir, "incoming-$token.anc")
         var staging: File? = null
@@ -37,9 +46,13 @@ class PackageInstaller(private val context: Context) {
         var archiveInstalled = false
         var registryInstalled = false
         try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            open()?.use { input ->
                 FileOutputStream(incoming).use { output -> copyLimited(input, output, MAX_ARCHIVE_BYTES) }
             } ?: throw IllegalArgumentException("Could not read the selected package.")
+
+            require(expected == null || sha256(incoming).equals(expected.sha256, ignoreCase = true)) {
+                "The downloaded file is damaged. Try again."
+            }
 
             ZipFile(incoming).use { zip ->
                 val manifestEntry = zip.getEntry("manifest.json")
@@ -51,6 +64,9 @@ class PackageInstaller(private val context: Context) {
                 val version = manifest.optString("version")
                 val publisher = manifest.optString("publisher")
                 validatePackageIdentity(id, version, name, publisher)
+                require(expected == null || (id == expected.id && version == expected.version)) {
+                    "The downloaded file is not the app that was asked for."
+                }
                 val format = manifest.optInt("format", 0)
                 require(format in 1..2) { "Unsupported .anc package format." }
 
@@ -76,8 +92,8 @@ class PackageInstaller(private val context: Context) {
                     val entry = zip.getEntry("files/$path") ?: zip.getEntry(path)
                         ?: throw IllegalArgumentException("Package file missing: $path")
                     require(!entry.isDirectory) { "Package file is a directory: $path" }
-                    val expected = item.optString("sha256")
-                    if (format == 2) require(expected.matches(Regex("[0-9a-fA-F]{64}"))) {
+                    val declaredSha = item.optString("sha256")
+                    if (format == 2) require(declaredSha.matches(Regex("[0-9a-fA-F]{64}"))) {
                         "Missing checksum for $path."
                     }
                     val digest = MessageDigest.getInstance("SHA-256")
@@ -99,9 +115,9 @@ class PackageInstaller(private val context: Context) {
                     require(entry.size < 0 || entry.size == actualBytes) {
                         "Package entry size is inconsistent: $path"
                     }
-                    if (expected.isNotBlank()) {
+                    if (declaredSha.isNotBlank()) {
                         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                        require(actual.equals(expected, ignoreCase = true)) {
+                        require(actual.equals(declaredSha, ignoreCase = true)) {
                             "Checksum failed for $path."
                         }
                     }
@@ -178,10 +194,10 @@ class PackageInstaller(private val context: Context) {
                             }
                         }
                     }
-                    val expected = declared.getJSONObject(entries.indexOfFirst { it.first == relativePath }).optString("sha256")
-                    if (expected.isNotBlank()) {
+                    val declaredSha = declared.getJSONObject(entries.indexOfFirst { it.first == relativePath }).optString("sha256")
+                    if (declaredSha.isNotBlank()) {
                         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                        require(actual.equals(expected, ignoreCase = true)) {
+                        require(actual.equals(declaredSha, ignoreCase = true)) {
                             "Checksum failed while extracting $relativePath."
                         }
                     }
@@ -307,6 +323,7 @@ class PackageInstaller(private val context: Context) {
     }
 
     companion object {
+        private val lock = Mutex()
         private const val MAX_ARCHIVE_BYTES = 50L * 1024 * 1024
         private const val MAX_UNPACKED_BYTES = 100L * 1024 * 1024
         private const val MAX_MANIFEST_BYTES = 1024 * 1024

@@ -63,8 +63,10 @@ import com.anchor.app.data.local.OutboxEntity
 import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.data.sync.AnchorSyncEngine
 import com.anchor.app.data.sync.AnchorSyncScheduler
-import com.anchor.app.runtime.AncAppWorkspace
-import com.anchor.app.runtime.AncDefinitionLoader
+import com.anchor.app.market.AccountApp
+import com.anchor.app.market.AccountApps
+import com.anchor.app.market.Market
+import com.anchor.app.productivity.ProductivitySource
 import com.anchor.app.ui.components.*
 import java.time.Instant
 import java.time.LocalDate
@@ -80,6 +82,7 @@ internal enum class SyncState { Connected, Syncing, Offline, Refused }
 
 private const val PRODUCTIVITY = "__productivity__"
 private const val SETTINGS = "__settings__"
+private const val MARKET = "__market__"
 
 @Composable
 internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: suspend (Uri) -> String) {
@@ -105,9 +108,14 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
     var error by remember { mutableStateOf<String?>(null) }
 
     var apps by remember { mutableStateOf(loadApps(context)) }
+    var openRequest by rememberSaveable { mutableStateOf<String?>(null) }
     var taskVersion by remember { mutableIntStateOf(0) }
-    var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
-    LaunchedEffect(taskVersion) { tasks = withContext(Dispatchers.IO) { taskDb.all() } }
+    val accountApps by remember { AccountApps.observe(dao) }.collectAsState(initial = emptyList())
+    val catalog = remember(apps) { apps.associate { it.id to AppCatalog.find(context, it) } }
+    val report by remember(apps) { ProductivitySource(context.applicationContext, dao).observe(apps) }.collectAsState(initial = null)
+    val market = remember { Market(context.applicationContext, auth) }
+    var installing by remember { mutableStateOf<String?>(null) }
+    var offered by remember { mutableStateOf<AccountApp?>(null) }
     fun changed() { taskVersion++; AnchorSyncScheduler.runNow(context) }
 
     var syncing by remember { mutableStateOf(false) }
@@ -160,7 +168,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
             try {
                 install(uri)
                 apps = loadApps(context)
-                apps.lastOrNull()?.let { withContext(Dispatchers.IO) { taskDb.registerInstalledApp(it, auth) } }
+                apps.lastOrNull()?.let { market.installedFromFile(it.id); withContext(Dispatchers.IO) { taskDb.registerInstalledApp(it, auth) } }
                 notice = if (online) "Installed." else "Installed. It will be added to your account when you are online."
                 AnchorSyncScheduler.runNow(context)
                 section = Section.APPS
@@ -168,15 +176,35 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
         }
     }
 
+    fun open(page: String, request: String? = null) { openRequest = request; openPage = page }
+    val host = AppHost(taskDb, dao, taskVersion, false, ::changed, ::open) { notice = it }
+    /** A download goes on when the person opens another page. */
+    fun fetch(name: String, id: String, register: Boolean, work: suspend () -> Unit) {
+        if (installing != null) { notice = "One app at a time, please."; return }
+        installing = id
+        scope.launch {
+            try {
+                work()
+                apps = loadApps(context)
+                if (register) apps.firstOrNull { it.id == id }?.let { withContext(Dispatchers.IO) { taskDb.registerInstalledApp(it, auth) } }
+                notice = "$name is installed."
+                changed()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { error = if (isNetworkAvailable(context)) e.message ?: "The app could not be installed." else "You are offline. Connect to the internet and try again."
+            } finally { installing = null }
+        }
+    }
+
     BackHandler(enabled = openPage != null || section != Section.DASHBOARD) {
-        if (openPage != null) openPage = null else section = Section.DASHBOARD
+        if (openPage != null) { openPage = null; openRequest = null } else section = Section.DASHBOARD
     }
 
     val pageTitle = when (val page = openPage) {
         null -> null
         PRODUCTIVITY -> "Productivity"
         SETTINGS -> "Settings"
-        else -> apps.firstOrNull { it.id == page }?.name ?: if (page == "task-tracker") "Tasks" else "App"
+        MARKET -> "App Market"
+        else -> apps.firstOrNull { it.id == page }?.name ?: "App"
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(CanvasBg)) {
         val tablet = maxWidth >= 600.dp
@@ -194,23 +222,23 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
                 }, label = "page"
             ) { (activeSection, page) ->
                 when {
-                    page == PRODUCTIVITY -> ProductivityScreen(taskDb, tasks, apps, taskVersion, tablet, ::changed)
+                    page == PRODUCTIVITY -> ProductivityScreen(taskDb, report, tablet, ::changed)
+                    page == MARKET -> MarketScreen(market, apps, online, installing, tablet, onOpen = { open(it) },
+                        onInstall = { app -> fetch(app.name, app.id, true) { market.install(app) } }, notice = { notice = it })
                     page == SETTINGS -> SettingsScreen(taskDb, auth, profileName, email, tablet,
                         onSaved = { notice = "Saved."; AnchorSyncScheduler.runNow(context) })
                     page != null -> {
-                        val native = NativeAppRegistry.get(page)
                         val app = apps.firstOrNull { it.id == page }
                         when {
-                            native != null -> native.Screen(NativeAppHost(taskDb, taskVersion, tablet, ::changed)) { openPage = null }
                             app == null -> UnsupportedAppScreen(null, "This app is no longer installed.", tablet)
+                            catalog[app.id] != null -> catalog[app.id]!!.Screen(host.on(tablet), openRequest)
                             !app.androidSupport -> UnsupportedAppScreen(app, "This app runs on Windows.", tablet)
-                            AncDefinitionLoader.canOpen(context, app.id, app.version) ->
-                                AncAppWorkspace(context, app.id, app.version, dao) { openPage = null }
                             else -> UnsupportedAppScreen(app, "This app needs a newer version of ANCHOR.", tablet)
                         }
                     }
-                    activeSection == Section.APPS -> AppsScreen(apps, tablet,
-                        onInstall = { picker.launch(arrayOf("*/*")) }, onOpen = { openPage = it.id },
+                    activeSection == Section.APPS -> AppsScreen(apps, catalog, accountApps, installing, tablet,
+                        onMarket = { open(MARKET) }, onOffer = { offered = it },
+                        onInstall = { picker.launch(arrayOf("*/*")) }, onOpen = { open(it.id) },
                         onRemove = { app ->
                             scope.launch {
                                 withContext(Dispatchers.IO) { removeApp(context, app.id); taskDb.unregisterApp(app.id) }
@@ -222,12 +250,11 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
                     else -> PageFrame(tablet) {
                         val gap = if (tablet) 18 else 12
                         if (activeSection == Section.DASHBOARD) {
-                            ProductivityTiles(tasks, gap) { openPage = PRODUCTIVITY }
+                            ProductivityTiles(report, gap) { open(PRODUCTIVITY) }
                             Spacer(Modifier.height(gap.dp))
                         }
-                        WidgetArea(if (activeSection == Section.DASHBOARD) "dashboard" else "services", taskDb, tasks, apps,
-                            columns = if (tablet) 4 else 2, gap = gap, onOpenApp = { openPage = it },
-                            onTaskComplete = { id -> scope.launch { taskDb.complete(id); changed() } })
+                        WidgetArea(if (activeSection == Section.DASHBOARD) "dashboard" else "services", taskDb, apps, catalog, host.on(tablet),
+                            columns = if (tablet) 4 else 2, gap = gap)
                     }
                 }
             }
@@ -242,7 +269,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
         AnimatedVisibility(showDrawer, Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally { it }, exit = slideOutHorizontally { it }) {
             AccountDrawer(displayName, email,
-                onSettings = { showDrawer = false; openPage = SETTINGS },
+                onSettings = { showDrawer = false; open(SETTINGS) },
                 onSignOut = { showDrawer = false; scope.launch { unsentAtSignOut = withContext(Dispatchers.IO) { dao.pendingCount() } } })
         }
         BackHandler(enabled = showDrawer) { showDrawer = false }
@@ -255,6 +282,14 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
     }
 
     error?.let { AnchorPanel("Not installed", { error = null }, it, buttons = { AnchorButton("OK", { error = null }) }) }
+    offered?.let { app ->
+        val here = apps.firstOrNull { it.id == app.id }
+        AnchorPanel(if (here == null) "Install ${app.name}?" else "Update ${app.name}?", { offered = null },
+            "${app.name} ${app.version} was installed on another of your devices. " + if (here == null) "Install it here too?" else "This phone has ${here.version}.", buttons = {
+            AnchorButton("Not now", { offered = null }, kind = ButtonKind.Quiet)
+            AnchorButton(if (here == null) "Install" else "Update", { offered = null; fetch(app.name, app.id, false) { AccountApps.install(context, auth, app) } })
+        })
+    }
     if (showSync) SyncPanel(syncState, waiting, lastSync, refused,
         onDismiss = { showSync = false }, onSync = { sync(tell = true) },
         onRetry = { op -> sync(tell = true) { dao.retryFailedOperation(op.opId) } },
@@ -289,10 +324,7 @@ internal fun isNetworkAvailable(context: android.content.Context): Boolean {
 
 @Composable
 internal fun AnchorLogo(size: Int) {
-    // The launcher drawing has the empty border that Android's icons need; crop it.
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape(0.dp)), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.anchor_launcher_foreground), null, Modifier.requiredSize((size * 1.5f).dp))
-    }
+    Image(painterResource(R.drawable.anchor_logo), null, Modifier.size(size.dp))
 }
 
 @Composable
