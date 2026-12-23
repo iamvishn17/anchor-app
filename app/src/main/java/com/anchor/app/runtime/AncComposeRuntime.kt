@@ -59,7 +59,7 @@ object AncDefinitionLoader {
         require(json.optInt("schema") == 2) { "Unsupported Compose schema version." }
         require(json.optString("app_id") == appId) { "Descriptor app_id does not match the package." }
         val recordType = json.optString("record_type")
-        require(recordType.matches(Regex("[a-z0-9][a-z0-9_-]{0,63}"))) {
+        require(recordType.matches(Regex("[a-z][a-z0-9_]{0,47}"))) {
             "Descriptor record_type is invalid."
         }
         val screensValue = json.opt("screens")
@@ -129,7 +129,7 @@ fun AncAppWorkspace(
         return
     }
     val definition = loaded.getOrThrow()
-    val rows by dao.observeRecords().collectAsState(initial = emptyList())
+    val rows by dao.observeRecords(appId, definition.recordType).collectAsState(initial = emptyList())
     val appRows = rows.filter { it.appId == appId && !it.deleted }
     val values = remember(appId, version) { mutableStateMapOf<String, String>() }
     val scope = rememberCoroutineScope()
