@@ -138,16 +138,19 @@ fun AncAppWorkspace(
     val appRows = rows.filter { it.appId == appId && !it.deleted }
     val values = remember(appId, version) { mutableStateMapOf<String, String>() }
     val scope = rememberCoroutineScope()
-    val activeScreenId = remember(appId, version) { androidx.compose.runtime.mutableStateOf(
-        definition.screens.first().optString("id", "home")
-    ) }
+    val firstScreenId = definition.screens.first().optString("id", "home")
+    var screenStack by remember(appId, version) { mutableStateOf(listOf(firstScreenId)) }
+    val activeScreenId = screenStack.last()
+    BackHandler(enabled = screenStack.size > 1) {
+        screenStack = screenStack.dropLast(1)
+    }
     val screen = definition.screens.firstOrNull {
-        it.optString("id", "home") == activeScreenId.value
+        it.optString("id", "home") == activeScreenId
     } ?: definition.screens.first()
 
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onBack) { Text("Back") }
+            Button(onClick = { if (screenStack.size > 1) screenStack = screenStack.dropLast(1) else onBack() }) { Text("Back") }
             Text(screen.optString("title", appId), style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(top = 8.dp))
         }
@@ -172,7 +175,10 @@ fun AncAppWorkspace(
                         defaultRecordType = definition.recordType,
                         dao = dao,
                         scope = scope,
-                        onNavigate = { target -> activeScreenId.value = target }
+                        onNavigate = { target ->
+                            if (definition.screens.any { it.optString("id", "home") == target } &&
+                                target != activeScreenId) screenStack = screenStack + target
+                        }
                     )
                 }
             }
