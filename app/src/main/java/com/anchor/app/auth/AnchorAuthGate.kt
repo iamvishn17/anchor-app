@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 private val AuthAccent = Color(0xFFEF6B3A)
 
 @Composable
-fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
+fun AnchorAuthGate(auth: AnchorAuth, sessionMessage: String? = null, onAuthenticated: () -> Unit) {
     var page by remember { mutableStateOf(if (!auth.isConfigured()) "server" else "welcome") }
     var server by remember { mutableStateOf(auth.serverUrl()) }
     var publishableKey by remember { mutableStateOf(auth.apiKey()) }
@@ -36,7 +36,7 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(sessionMessage) { mutableStateOf(sessionMessage) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val authInk = MaterialTheme.colorScheme.onBackground
@@ -68,6 +68,7 @@ fun AnchorAuthGate(auth: AnchorAuth, onAuthenticated: () -> Unit) {
                         Spacer(Modifier.height(8.dp))
                         Text("Your life, in one place.", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = authInk)
                         Text("Sign in to sync your ANCHOR apps, tasks and personal data across your devices.", color = authMuted, fontSize = 14.sp)
+                        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                         Spacer(Modifier.height(8.dp))
                         Button(onClick = { page = "create"; error = null }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text("Create account") }
                         OutlinedButton(onClick = { page = "login"; error = null }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text("Log in to existing account") }
