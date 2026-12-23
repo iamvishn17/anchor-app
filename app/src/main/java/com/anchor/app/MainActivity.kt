@@ -32,6 +32,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -456,12 +457,12 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var syncRunning by remember { mutableStateOf(false) }
     val syncStatus = when {
         syncRunning -> "Syncing"
-        !isNetworkAvailable(context) -> "Offline"
+        !networkAvailable -> "Offline"
         failedCount > 0 -> "Sync error"
         pendingCount > 0 -> "Waiting to sync"
         else -> "Synced"
     }
-    fun manualSync() {
+    fun manualSync(showResult: Boolean = false) {
         appScope.launch {
             if (syncRunning) return@launch
             syncRunning = true
@@ -469,9 +470,9 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                 withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncEngine(context, auth, syncDao).sync() }
                 taskVersion++
                 apps = loadApps(context)
-                notice = "All local changes are synced."
+                if (showResult) notice = "All local changes are synced."
             } catch (e: Exception) {
-                notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
+                if (showResult) notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
                     else "Changes remain saved locally. Sync failed."
             } finally { syncRunning = false }
         }
@@ -479,7 +480,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) manualSync()
+            if (event == Lifecycle.Event.ON_RESUME) manualSync(showResult = false)
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -488,9 +489,20 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 kotlinx.coroutines.delay(60_000)
-                manualSync()
+                manualSync(showResult = false)
             }
         }
+    }
+
+    var networkAvailable by remember { mutableStateOf(isNetworkAvailable(context)) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { networkAvailable = true }
+            override fun onLost(network: android.net.Network) { networkAvailable = isNetworkAvailable(context) }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -519,7 +531,7 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
         val tablet = maxWidth >= 760.dp
         Column(Modifier.fillMaxSize()) {
             if (tablet) {
-                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
+                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync(showResult = true) })
             } else {
                 PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
             }
@@ -900,6 +912,7 @@ private fun AppsScreen(
     apps: List<InstalledApp>, tablet: Boolean, context: android.content.Context,
     onInstall: () -> Unit, onOpen: (InstalledApp) -> Unit, onRemove: (InstalledApp) -> Unit
 ) {
+    var uninstallTarget by remember { mutableStateOf<InstalledApp?>(null) }
     PageFrame(tablet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -926,11 +939,23 @@ private fun AppsScreen(
             apps.chunked(columns).forEach { rowApps ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     rowApps.forEach { app ->
+                        var menuExpanded by remember(app.id) { mutableStateOf(false) }
                         Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable { onOpen(app) }
+                            Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                                .combinedClickable(onClick = { onOpen(app) }, onLongClick = { menuExpanded = true })
                                 .padding(horizontal = 5.dp, vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                DropdownMenuItem(text = { Text("Open") }, onClick = {
+                                    menuExpanded = false
+                                    onOpen(app)
+                                })
+                                DropdownMenuItem(text = { Text("Uninstall", color = Red) }, onClick = {
+                                    menuExpanded = false
+                                    uninstallTarget = app
+                                })
+                            }
                             val iconFile = remember(app.id, app.version, app.iconPath) {
                                 File(context.filesDir, "extensions/${app.id}/${app.version}/${app.iconPath}")
                             }
@@ -954,10 +979,6 @@ private fun AppsScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(if (app.androidSupport) "Installed" else "Not on Android yet",
                                 color = Muted, fontSize = 9.sp, maxLines = 1)
-                            IconButton(onClick = { onRemove(app) }, modifier = Modifier.size(26.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, "Uninstall ${app.name}", tint = Muted,
-                                    modifier = Modifier.size(15.dp))
-                            }
                         }
                     }
                     repeat(columns - rowApps.size) { Spacer(Modifier.weight(1f)) }
@@ -965,6 +986,20 @@ private fun AppsScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
+        uninstallTarget?.let { app ->
+            AlertDialog(
+                onDismissRequest = { uninstallTarget = null },
+                title = { Text("Uninstall ${app.name}?") },
+                text = { Text("It is removed from all your devices. Its data stays in your account.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        uninstallTarget = null
+                        onRemove(app)
+                    }) { Text("Uninstall", color = Red) }
+                },
+                dismissButton = { TextButton(onClick = { uninstallTarget = null }) { Text("Cancel") } }
+            )
+        }
         Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Security, null, tint = Green)
