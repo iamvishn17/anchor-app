@@ -78,10 +78,21 @@ internal fun WidgetArea(
     fun change(item: PlacedWidget, add: Boolean) {
         scope.launch { db.changeWidgetPlacement(surface, item.app.id, item.spec.id, add); host.changed() }
     }
-    val cells: List<@Composable (Modifier) -> Unit> = if (stored == null) first else first +
-        placed.map { item -> { modifier: Modifier -> key(item.placement) { TileFrame(item.spec.title, item.app.name, modifier,
-            onClick = { host.open(item.app.id, null) }, onRemove = { change(item, false) }) { item.native.Widget(item.spec.id, host) } } } } +
-        { modifier: Modifier -> AddWidgetTile(modifier) { gallery = true } }
+    val cells = buildList<@Composable (Modifier) -> Unit> {
+        addAll(first)
+        if (stored != null) {
+            placed.forEach { item ->
+                add { modifier ->
+                    key(item.placement) {
+                        TileFrame(item.spec.title, item.app.name, modifier, onClick = { host.open(item.app.id, null) }, onRemove = { change(item, false) }) {
+                            item.native.Widget(item.spec.id, host)
+                        }
+                    }
+                }
+            }
+            add { modifier -> AddWidgetTile(modifier) { gallery = true } }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(gap.dp)) {
         cells.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
