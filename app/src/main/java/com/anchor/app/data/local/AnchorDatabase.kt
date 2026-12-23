@@ -153,6 +153,19 @@ interface AnchorDao {
     @Query("UPDATE records SET sync_state='failed', last_error=:error WHERE app_id=:app AND record_type=:type AND id=:id")
     suspend fun markFailed(app: String, type: String, id: String, error: String)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE app_id=:app AND record_type=:type AND record_id=:id AND op_id!=:opId AND status IN ('queued','sending'))")
+    suspend fun hasOtherActiveOperation(opId: String, app: String, type: String, id: String): Boolean
+
+    @Transaction
+    suspend fun rejectOperation(
+        opId: String, app: String, type: String, id: String,
+        attempts: Int, error: String
+    ) {
+        updateOutbox(opId, "failed", attempts, 0, error)
+        if (hasOtherActiveOperation(opId, app, type, id)) markPending(app, type, id)
+        else markFailed(app, type, id, error)
+    }
+
     @Transaction
     suspend fun acknowledgeOperation(
         opId: String, app: String, type: String, id: String, version: Long, seq: Long
@@ -212,6 +225,7 @@ interface AnchorDao {
             "This record is too large to sync. Keep it under 60 KB."
         }
         putRecord(record.copy(syncState = "pending", lastError = null))
+        deleteFailedFor(record.appId, record.recordType, record.id)
         val existing = queuedFor(record.appId, record.recordType, record.id)
         val now = System.currentTimeMillis()
         if (existing != null) {
@@ -226,7 +240,6 @@ interface AnchorDao {
         } else {
             // Never mutate an operation that may already be in flight. A fresh op_id
             // ensures an acknowledgement for an older edit cannot consume this edit.
-            deleteFailedFor(record.appId, record.recordType, record.id)
             putOutbox(OutboxEntity(
                 java.util.UUID.randomUUID().toString(), record.appId, record.recordType,
                 record.id, action, if (action == "delete") null else record.payloadJson,
