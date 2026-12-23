@@ -131,7 +131,7 @@ interface AnchorDao {
     @Query("SELECT account_id FROM sync_state ORDER BY COALESCE(last_success_at, 0) DESC LIMIT 1")
     suspend fun lastAccountId(): String?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM records) OR EXISTS(SELECT 1 FROM outbox)")
+    @Query("SELECT EXISTS(SELECT 1 FROM records) OR EXISTS(SELECT 1 FROM outbox) OR EXISTS(SELECT 1 FROM package_state)")
     suspend fun hasLocalData(): Boolean
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
