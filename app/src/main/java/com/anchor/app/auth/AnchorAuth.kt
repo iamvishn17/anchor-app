@@ -47,6 +47,7 @@ class AnchorAuth(context: Context) {
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
     @Volatile private var accessToken: String? = null
     @Volatile private var accountChanged = false
+    @Volatile private var sessionExpired = false
     private val mutableAccountState = MutableStateFlow(secure.getString("account_id", null))
     val accountState: StateFlow<String?> = mutableAccountState.asStateFlow()
 
@@ -76,6 +77,7 @@ class AnchorAuth(context: Context) {
     fun hasRefreshToken(): Boolean = secure.getString("refresh_token", null) != null
     fun isSignedIn(): Boolean = hasRefreshToken()
     fun consumeAccountChanged(): Boolean { val changed = accountChanged; accountChanged = false; return changed }
+    fun consumeSessionExpired(): Boolean { val expired = sessionExpired; sessionExpired = false; return expired }
 
     fun register(email: String, password: String, confirmation: String): AnchorSession {
         validateCredentials(email, password)
@@ -188,7 +190,10 @@ class AnchorAuth(context: Context) {
                 val message = parsed.optString("msg").ifBlank { parsed.optString("message").ifBlank {
                     parsed.optString("error_description").ifBlank { parsed.optString("error").ifBlank { "Supabase returned HTTP ${response.code}." } }
                 } }
-                if ((response.code == 400 || response.code == 401) && path.contains("grant_type=refresh_token")) clearSession()
+                if ((response.code == 400 || response.code == 401) && path.contains("grant_type=refresh_token")) {
+                    sessionExpired = true
+                    clearSession()
+                }
                 throw AnchorApiException(response.code, code, message)
             }
             return parsed
