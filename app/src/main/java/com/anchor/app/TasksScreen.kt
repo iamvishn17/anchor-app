@@ -15,6 +15,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
+private val localDateSaver = androidx.compose.runtime.saveable.Saver<java.time.LocalDate, String>(
+    save = { it.toString() },
+    restore = { java.time.LocalDate.parse(it) }
+)
+
 @Composable
 internal fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChanged: () -> Unit, onBack: () -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
