@@ -302,7 +302,7 @@ class AnchorScreensTest {
     @Test fun tabletsShowDocumentsLikeThePc() {
         Emulator.shell("wm size 2560x1600"); Emulator.shell("wm density 320")     // a tablet of 1280 x 800
         Emulator.shell("settings put system accelerometer_rotation 0")
-        Thread.sleep(3000); Emulator.clearErrorBoxes()
+        Thread.sleep(3000); Emulator.clearErrorBoxes(); rule.runOnUiThread { widthDp = 1280 }
         try {
         showApp()
         tap("Apps"); waitFor("Doc Writer"); tap("Doc Writer"); waitFor("Physics report"); tap("Physics report")
