@@ -23,6 +23,24 @@ android {
         versionName = "1.0.2"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("ANCHOR_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ANCHOR_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANCHOR_KEY_ALIAS")
+                keyPassword = System.getenv("ANCHOR_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
     buildFeatures { compose = true }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
