@@ -133,8 +133,14 @@ class MainActivity : ComponentActivity() {
             ) {
                 val auth = remember { AnchorAuth.get(this@MainActivity) }
                 var signedIn by remember { mutableStateOf(auth.isSignedIn()) }
+                var authMessage by remember { mutableStateOf<String?>(null) }
                 LaunchedEffect(auth) {
-                    auth.accountState.collect { account -> signedIn = account != null }
+                    auth.accountState.collect { account ->
+                        if (account == null && auth.consumeSessionExpired()) {
+                            authMessage = "Please sign in again. Your unsent changes are still on this phone."
+                        }
+                        signedIn = account != null
+                    }
                 }
                 LaunchedEffect(signedIn) {
                     if (signedIn) {
@@ -145,11 +151,11 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     if (signedIn) {
                         AnchorApp(
-                            taskDb = taskDb, auth = auth, onSignOut = { signedIn = false },
+                            taskDb = taskDb, auth = auth, onSignOut = { authMessage = null; signedIn = false },
                             install = { uri -> installAnc(uri) }
                         )
                     } else {
-                        AnchorAuthGate(auth) { signedIn = true }
+                        AnchorAuthGate(auth, sessionMessage = authMessage) { authMessage = null; signedIn = true }
                     }
                 }
             }
