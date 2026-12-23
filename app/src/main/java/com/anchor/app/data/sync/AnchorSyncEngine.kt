@@ -135,8 +135,9 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                     "rejected" -> {
                         val message = item.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
                             ?: "This change was rejected by Supabase."
-                        dao.updateOutbox(op.opId, "failed", op.attempts, 0, message)
-                        dao.markFailed(op.appId, op.recordType, op.recordId, message)
+                        dao.rejectOperation(
+                            op.opId, op.appId, op.recordType, op.recordId, op.attempts, message
+                        )
                     }
                 }
             }
