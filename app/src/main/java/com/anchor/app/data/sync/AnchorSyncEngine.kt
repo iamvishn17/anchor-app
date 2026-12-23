@@ -41,8 +41,7 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             val rows = result.optJSONArray("records") ?: JSONArray()
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
-                val old = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
-                if (old?.syncState != "pending" && old?.syncState != "failed") dao.putRecord(row.toRecord())
+                dao.applyServerRecord(row.toRecord())
             }
             val next = result.optString("next_app")
             if (next.isBlank() || next == "null") break
@@ -83,12 +82,13 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                 val op = ops.firstOrNull { it.opId == item.optString("op_id") } ?: continue
                 when (item.optString("status")) {
                     "applied", "duplicate" -> {
-                        dao.deleteOutbox(op.opId)
-                        dao.markSynced(op.appId, op.recordType, op.recordId, item.optLong("version"), item.optLong("server_seq"))
+                        dao.acknowledgeOperation(
+                            op.opId, op.appId, op.recordType, op.recordId,
+                            item.optLong("version"), item.optLong("server_seq")
+                        )
                     }
                     "superseded" -> {
-                        item.optJSONObject("record")?.let { dao.putRecord(it.toRecord()) }
-                        dao.deleteOutbox(op.opId)
+                        dao.applySupersededOperation(op.opId, item.optJSONObject("record")?.toRecord())
                     }
                     "rejected" -> {
                         val message = item.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
@@ -109,8 +109,7 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             val changes = result.optJSONArray("changes") ?: JSONArray()
             for (i in 0 until changes.length()) {
                 val row = changes.getJSONObject(i)
-                val local = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
-                if (local?.syncState != "pending" && local?.syncState != "failed") dao.putRecord(row.toRecord())
+                dao.applyServerRecord(row.toRecord())
             }
             state = state.copy(lastSeq = result.optLong("next_since", state.lastSeq),
                 lastSuccessAt = System.currentTimeMillis(), lastError = null)
