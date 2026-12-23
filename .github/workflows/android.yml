@@ -31,7 +31,7 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Run JVM tests
-        run: gradle --no-daemon testDebugUnitTest
+        run: gradle --no-daemon test
       - name: Run instrumentation tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
