@@ -208,8 +208,9 @@ private fun removeApp(context: android.content.Context, id: String) {
 class TaskDatabase(
     context: android.content.Context,
     private val dao: com.anchor.app.data.local.AnchorDao = AnchorDatabase.get(context).dao()
-) {
+) : RecordReader {
     private val localTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
+    override suspend fun tasks(day: java.time.LocalDate): List<TaskItem> = all()
     suspend fun all(): List<TaskItem> = dao.allTasks().map { row ->
         val payload = JSONObject(row.payloadJson)
         TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
@@ -442,11 +443,14 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             ) { (activeSection, activeApp) ->
                 when {
                     activeApp == "__productivity__" -> ProductivityScreen(taskDb, taskItems, apps, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    activeApp != null && NativeAppRegistry.isNativeApp(activeApp) && activeApp == "task-tracker" -> TasksScreen(
-                        taskDb, taskVersion, tablet,
-                        onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) },
-                        onBack = { selectedApp = null }
-                    )
+                    activeApp != null && NativeAppRegistry.get(activeApp) != null ->
+                        NativeAppRegistry.get(activeApp)!!.Screen(
+                            NativeAppHost(taskDb, taskVersion, tablet) {
+                                taskVersion++
+                                AnchorSyncScheduler.runNow(context)
+                            },
+                            onBack = { selectedApp = null }
+                        )
                     activeApp != null -> {
                         val runtimeApp = apps.firstOrNull { it.id == activeApp }
                         when {
