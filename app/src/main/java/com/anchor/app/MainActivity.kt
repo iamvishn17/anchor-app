@@ -75,6 +75,7 @@ import androidx.compose.animation.core.tween
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
+import com.anchor.app.data.local.WidgetLayoutEditor
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.RecordEntity
 import com.anchor.app.data.local.PackageStateEntity
