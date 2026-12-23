@@ -221,20 +221,22 @@ internal fun WidgetArea(
         }
     }
     val allowed = remember(packageWidgets) { packageWidgets.map { it.placement }.toSet() }
-    var placed by remember(surface) { mutableStateOf<List<String>>(emptyList()) }
-    var loaded by remember(surface) { mutableStateOf(false) }
+    val defaultPlacements = if (surface == "dashboard") listOf("task-tracker::today")
+        else listOf("task-tracker::open-tasks")
+    val storedPlacements by remember(surface) {
+        db.observeWidgetLayout(surface)
+    }.collectAsState(initial = defaultPlacements)
+    val placed = storedPlacements.filter { it in allowed }
     var gallery by remember(surface) { mutableStateOf(false) }
-    LaunchedEffect(surface, allowed) {
-        placed = db.widgetLayout(surface).filter { it in allowed }
-        loaded = true
-    }
-    fun save(next: List<String>) {
-        placed = next
-        scope.launch { db.saveWidgetLayout(surface, next) }
+    fun changePlacement(placement: String, add: Boolean) {
+        val split = placement.split("::", limit = 2)
+        if (split.size == 2) scope.launch {
+            db.changeWidgetPlacement(surface, split[0], split[1], add)
+        }
     }
     val available = packageWidgets
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (loaded) {
+        run {
             val cells = placed + "__add__"
             cells.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -264,7 +266,7 @@ internal fun WidgetArea(
                                                 verticalAlignment = Alignment.CenterVertically) {
                                                 Text(item.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                                     modifier = Modifier.weight(1f), maxLines = 1)
-                                                IconButton(onClick = { save(placed - placement) }, modifier = Modifier.size(28.dp)) {
+                                                IconButton(onClick = { changePlacement(placement, false) }, modifier = Modifier.size(28.dp)) {
                                                     Icon(Icons.Rounded.Close, "Remove widget", tint = Muted, modifier = Modifier.size(15.dp))
                                                 }
                                             }
@@ -304,7 +306,7 @@ internal fun WidgetArea(
                                 Text(item.description.ifBlank { item.appId }, color = Muted, fontSize = 11.sp)
                             }
                             TextButton(onClick = {
-                                save(if (isAdded) placed - item.placement else placed + item.placement)
+                                changePlacement(item.placement, !isAdded)
                             }) {
                                 Text(if (isAdded) "Remove" else "Add",
                                     color = if (isAdded) Red else Accent)
