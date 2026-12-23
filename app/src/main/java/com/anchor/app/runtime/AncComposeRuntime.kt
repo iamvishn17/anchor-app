@@ -88,7 +88,21 @@ object AncDefinitionLoader {
             is JSONObject -> {
                 val result = mutableListOf<JSONObject>()
                 val keys = widgetsValue.keys()
-                while (keys.hasNext()) widgetsValue.optJSONObject(keys.next())?.let { result.add(it) }
+                while (keys.hasNext()) {
+                    val surface = keys.next()
+                    when (val value = widgetsValue.opt(surface)) {
+                        is JSONArray -> for (index in 0 until value.length()) {
+                            value.optJSONObject(index)?.let { widget ->
+                                if (!widget.has("surface")) widget.put("surface", surface)
+                                result.add(widget)
+                            }
+                        }
+                        is JSONObject -> {
+                            if (!value.has("surface")) value.put("surface", surface)
+                            result.add(value)
+                        }
+                    }
+                }
                 result
             }
             else -> emptyList()
