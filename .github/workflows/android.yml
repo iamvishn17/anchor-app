@@ -25,6 +25,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Read app version
+        id: app-version
+        run: echo "name=$(sed -n 's/.*versionName = \"\\([^\"]*\\)\".*/\\1/p' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Run JVM tests
@@ -58,14 +61,14 @@ jobs:
         if: ${{ secrets.ANCHOR_KEYSTORE_BASE64 != '' && secrets.ANCHOR_KEYSTORE_PASSWORD != '' && secrets.ANCHOR_KEY_ALIAS != '' && secrets.ANCHOR_KEY_PASSWORD != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ANCHOR-Android-1.0.2-release
+          name: ANCHOR-Android-${{ steps.app-version.outputs.name }}-release
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ANCHOR-Android-1.0.2
+          name: ANCHOR-Android-${{ steps.app-version.outputs.name }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
