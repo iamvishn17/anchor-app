@@ -84,6 +84,7 @@ internal fun RingingScreen(running: ActiveAlarm, testKey: String?, onSnooze: () 
     var wrong by remember { mutableStateOf(false) }
     var stuck by remember { mutableStateOf(false) }
     val ringing = running.phase == Phase.RINGING
+    LaunchedEffect(running.phase) { wrong = false }
     fun enter(text: String) {
         typed = AlarmRules.clean(text); wrong = false
         if (typed.length == 6 && !onKey(typed)) { wrong = true; typed = "" }
@@ -92,7 +93,7 @@ internal fun RingingScreen(running: ActiveAlarm, testKey: String?, onSnooze: () 
         Spacer(Modifier.height(24.dp))
         Text(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), color = Ink, fontSize = 76.sp, fontWeight = FontWeight.Bold)
         Text(running.alarm.name.ifBlank { "Wake up" }, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        val left = ((running.until - now) / 1000).coerceAtLeast(0)
+        val left = ((running.until - now) / 1000).coerceIn(0, AlarmRules.SNOOZE / 1000)
         Text(if (ringing) "Alarm for ${running.alarm.clock}" else "Rings again in %d:%02d".format(left / 60, left % 60), color = if (ringing) Muted else Accent, fontSize = 16.sp)
         Spacer(Modifier.height(28.dp))
         if (ringing) AnchorButton("Snooze 15 minutes", onSnooze, Modifier.widthIn(max = 420.dp).fillMaxWidth().height(64.dp))

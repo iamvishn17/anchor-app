@@ -140,9 +140,11 @@ class AnchorRulesTest {
     }
 
     @Test fun anUntrustedDeviceStartsSignedOut() = withMarket(ByteArray(1), "", mutableListOf()) { _, auth ->
-        assertNotNull(AnchorAuth(context).accountState.value)
-        auth.untrusted = true
-        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { assertNull(AnchorAuth(context).accountState.value) }
+        val own = AnchorAuth.get(context)       // the one the app itself uses
+        own.saveSupabaseConfig(auth.serverUrl(), "test-publishable-key"); own.login("me@example.com", "test-password-123456")
+        assertNotNull(own.accountState.value); assertTrue(own.isSignedIn())
+        own.untrusted = true
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { assertNull(own.accountState.value); assertFalse(own.isSignedIn()) }
     }
 
     @Test fun anAppIsInstalledFromTheMarketAndNotSharedAgain() {
