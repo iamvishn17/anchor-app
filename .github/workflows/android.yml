@@ -43,6 +43,7 @@ jobs:
           api-level: 35
           script: gradle --no-daemon connectedDebugAndroidTest
       - name: Upload Room schemas
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ANCHOR-Room-Schemas
