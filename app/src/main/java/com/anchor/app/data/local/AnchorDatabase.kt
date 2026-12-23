@@ -121,19 +121,48 @@ interface AnchorDao {
 
     @Transaction
     suspend fun saveLocalChange(record: RecordEntity, action: String) {
+        require(record.recordType.matches(Regex("[a-z][a-z0-9_]{0,47}"))) {
+            "This app uses an unsupported record type."
+        }
+        val payloadBytes = record.payloadJson.toByteArray(Charsets.UTF_8).size
+        require(payloadBytes <= 60_000) {
+            "This record is too large to sync. Keep it under 60 KB."
+        }
         putRecord(record.copy(syncState = "pending", lastError = null))
         val existing = queuedFor(record.appId, record.recordType, record.id)
         val now = System.currentTimeMillis()
         if (existing != null) {
-            updateOutbox(existing.opId, "queued", existing.attempts, 0, null)
-            putOutbox(existing.copy(action=action, payloadJson=if(action=="delete") null else record.payloadJson, updatedAt=record.updatedAt, status="queued", nextAttemptAt=0, lastError=null))
+            putOutbox(existing.copy(
+                action = action,
+                payloadJson = if (action == "delete") null else record.payloadJson,
+                updatedAt = record.updatedAt,
+                status = "queued",
+                nextAttemptAt = 0,
+                lastError = null
+            ))
         } else {
-            putOutbox(OutboxEntity(java.util.UUID.randomUUID().toString(), record.appId, record.recordType, record.id, action, if(action=="delete") null else record.payloadJson, record.updatedAt, createdAt=now))
+            // Never mutate an operation that may already be in flight. A fresh op_id
+            // ensures an acknowledgement for an older edit cannot consume this edit.
+            deleteFailedFor(record.appId, record.recordType, record.id)
+            putOutbox(OutboxEntity(
+                java.util.UUID.randomUUID().toString(), record.appId, record.recordType,
+                record.id, action, if (action == "delete") null else record.payloadJson,
+                record.updatedAt, createdAt = now
+            ))
         }
     }
 
-    @Query("SELECT * FROM outbox WHERE app_id=:app AND record_type=:type AND record_id=:id AND status='queued' LIMIT 1")
+    @Query("SELECT * FROM outbox WHERE app_id=:app AND record_type=:type AND record_id=:id AND status='queued' ORDER BY created_at DESC LIMIT 1")
     suspend fun queuedFor(app: String, type: String, id: String): OutboxEntity?
+
+    @Query("DELETE FROM outbox WHERE app_id=:app AND record_type=:type AND record_id=:id AND status='failed'")
+    suspend fun deleteFailedFor(app: String, type: String, id: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE app_id=:app AND record_type=:type AND record_id=:id AND status IN ('queued','sending','failed'))")
+    suspend fun hasPendingFor(app: String, type: String, id: String): Boolean
+
+    @Query("UPDATE records SET version=:version, server_seq=:seq WHERE app_id=:app AND record_type=:type AND id=:id")
+    suspend fun updateServerVersion(app: String, type: String, id: String, version: Long, seq: Long)
 }
 
 @Database(entities = [RecordEntity::class, OutboxEntity::class, SyncStateEntity::class], version = 1, exportSchema = true)
@@ -144,7 +173,6 @@ abstract class AnchorDatabase : RoomDatabase() {
         fun get(context: android.content.Context): AnchorDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(context.applicationContext, AnchorDatabase::class.java, "anchor-sync.sqlite")
-                    .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }
     }
