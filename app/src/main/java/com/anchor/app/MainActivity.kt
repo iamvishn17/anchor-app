@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -332,6 +333,9 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
     var confirmSignOut by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
+    var section by rememberSaveable { mutableStateOf(Section.DASHBOARD) }
+    var apps by remember { mutableStateOf(loadApps(context)) }
+    var selectedApp by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = showSettings || selectedApp != null || section != Section.DASHBOARD) {
         when {
             showSettings -> showSettings = false
@@ -339,9 +343,6 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
             else -> section = Section.DASHBOARD
         }
     }
-    var section by rememberSaveable { mutableStateOf(Section.DASHBOARD) }
-    var apps by remember { mutableStateOf(loadApps(context)) }
-    var selectedApp by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var taskVersion by remember { mutableIntStateOf(0) }
@@ -804,6 +805,7 @@ private fun MiniMetric(title: String, value: String, modifier: Modifier = Modifi
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppsScreen(
     apps: List<InstalledApp>, tablet: Boolean, context: android.content.Context,
