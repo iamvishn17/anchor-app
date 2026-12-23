@@ -1,78 +1,41 @@
 package com.anchor.app
 
-import android.content.ContentValues
-import kotlinx.coroutines.withContext
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
-import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.zip.ZipFile
-import kotlinx.coroutines.launch
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.anchor.app.auth.AnchorAuth
 import com.anchor.app.auth.AnchorAuthGate
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
+import com.anchor.app.data.local.PackageStateEntity
+import com.anchor.app.data.local.RecordEntity
+import com.anchor.app.data.local.WidgetLayoutEditor
 import com.anchor.app.data.sync.AnchorSyncScheduler
-import com.anchor.app.data.sync.AnchorSyncEngine
+import com.anchor.app.packages.PackageInstaller
+import com.anchor.app.ui.components.*
+import java.io.File
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
-private var Ink = Color(0xFF17191C)
-private var Muted = Color(0xFF777D86)
-private val Accent = Color(0xFFEF6B3A)
-private var CanvasBg = Color(0xFFF4F5F6)
-private var Line = Color(0xFFE8EAED)
-private var Green = Color(0xFF27966F)
-private var Red = Color(0xFFD94B4B)
-private var CardBg = Color.White
-private var IsDark = false
+internal val localDateSaver = androidx.compose.runtime.saveable.Saver<java.time.LocalDate, String>(
+    save = { it.toString() },
+    restore = { java.time.LocalDate.parse(it) }
+)
 
 class MainActivity : ComponentActivity() {
     private lateinit var taskDb: TaskDatabase
@@ -82,169 +45,66 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         taskDb = TaskDatabase(this)
         setContent {
-            val themePrefs = getSharedPreferences("anchor_ui", MODE_PRIVATE)
-            var themeMode by remember { mutableStateOf(themePrefs.getString("theme_mode", "system") ?: "system") }
-            val dark = themeMode == "dark" || (themeMode == "system" && androidx.compose.foundation.isSystemInDarkTheme())
-            IsDark = dark
-            Ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF17191C)
-            Muted = if (dark) Color(0xFFA4AAB4) else Color(0xFF777D86)
-            CanvasBg = if (dark) Color(0xFF111316) else Color(0xFFF4F5F6)
-            CardBg = if (dark) Color(0xFF1C2025) else Color.White
-            Line = if (dark) Color(0xFF30363D) else Color(0xFFE8EAED)
-            Green = if (dark) Color(0xFF56C69B) else Color(0xFF27966F)
-            Red = if (dark) Color(0xFFFF7777) else Color(0xFFD94B4B)
+            SideEffect {
+                window.decorView.setBackgroundColor(CanvasBg.toArgb())
+                window.statusBarColor = TopBarBg.toArgb()
+                window.navigationBarColor = CanvasBg.toArgb()
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = true
+                bars.isAppearanceLightNavigationBars = true
+                bars.show(WindowInsetsCompat.Type.statusBars())
+            }
             MaterialTheme(
-                colorScheme = if (dark) darkColorScheme(
-                    primary = Color(0xFFE5E7EB), secondary = Accent, background = CanvasBg,
-                    surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
-                ) else lightColorScheme(
+                colorScheme = lightColorScheme(
                     primary = Ink, secondary = Accent, background = CanvasBg,
-                    surface = CardBg, onSurface = Ink, onBackground = Ink
+                    surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
                 )
             ) {
-                val auth = remember { AnchorAuth(this@MainActivity) }
+                val auth = remember { AnchorAuth.get(this@MainActivity) }
                 var signedIn by remember { mutableStateOf(auth.isSignedIn()) }
+                var authMessage by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(auth) {
+                    auth.accountState.collect { account ->
+                        if (account == null && auth.consumeSessionExpired()) {
+                            authMessage = "Please sign in again. Your unsent changes are still on this phone."
+                        }
+                        // Signing in is reported by the sign-in page, after it has removed another
+                        // account's local data. Reacting here would close that page too early.
+                        if (account == null) signedIn = false
+                    }
+                }
                 LaunchedEffect(signedIn) {
                     if (signedIn) {
                         AnchorSyncScheduler.schedule(this@MainActivity)
                         AnchorSyncScheduler.runNow(this@MainActivity)
                     }
                 }
-                Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(Modifier.fillMaxSize().background(TopBarBg).statusBarsPadding()) {
                     if (signedIn) {
                         AnchorApp(
-                            taskDb = taskDb, auth = auth, onSignOut = { signedIn = false },
-                            install = { uri -> installAnc(uri) }, themeMode = themeMode,
-                            onThemeChange = { mode ->
-                                themeMode = mode
-                                themePrefs.edit().putString("theme_mode", mode).apply()
-                            }
+                            taskDb = taskDb, auth = auth, onSignOut = { authMessage = null; signedIn = false },
+                            install = { uri -> installAnc(uri) }
                         )
                     } else {
-                        AnchorAuthGate(auth) { signedIn = true }
+                        AnchorAuthGate(auth, sessionMessage = authMessage) { authMessage = null; signedIn = true }
                     }
                 }
             }
         }
     }
 
-    private fun installAnc(uri: Uri): String {
-        val temp = File(cacheDir, "incoming.anc")
-        contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
-            ?: throw IllegalArgumentException("Could not read the selected package.")
-        if (temp.length() > 50L * 1024 * 1024) throw IllegalArgumentException("Package exceeds the 50 MB limit.")
+    private suspend fun installAnc(uri: Uri): String = PackageInstaller(applicationContext).install(uri)
 
-        ZipFile(temp).use { zip ->
-            val manifestEntry = zip.getEntry("manifest.json")
-                ?: throw IllegalArgumentException("This .anc package has no manifest.json.")
-            val manifestText = zip.getInputStream(manifestEntry).bufferedReader().use { it.readText() }
-            val manifest = JSONObject(manifestText)
-            val id = manifest.optString("id")
-            val name = manifest.optString("name", id)
-            val version = manifest.optString("version", "0.0.0")
-            require(id.matches(Regex("[a-z0-9][a-z0-9-]{1,47}"))) { "Invalid application ID." }
-            require(manifest.optInt("format", 0) in 1..2) { "Unsupported .anc package format." }
-            require(temp.length() <= 50L * 1024 * 1024) { "This package exceeds the 50 MB Supabase package limit." }
-
-            val declared = manifest.optJSONArray("files") ?: JSONArray()
-            require(declared.length() > 0) { "The package does not declare any files." }
-            val declaredPaths = mutableSetOf<String>()
-            var total = 0L
-            for (i in 0 until declared.length()) {
-                val item = declared.getJSONObject(i)
-                val path = item.getString("path")
-                require(declaredPaths.add(path)) { "The package lists $path more than once." }
-                require(!path.startsWith("/") && !path.split("/").contains("..") && !path.contains('\\') && !path.contains(':')) { "Unsafe package path: $path" }
-                val extension = path.substringAfterLast('.', "").lowercase()
-                require(extension in setOf("py", "json", "txt", "md", "qss", "png", "svg")) { "Unsupported package file type: $path" }
-                if (manifest.optInt("format") == 2) {
-                    require(path.startsWith("windows/app/") || path.startsWith("android/")) { "Invalid format-2 package path: $path" }
-                } else {
-                    require(path.startsWith("app/")) { "Legacy packages may only contain app/ files." }
-                }
-                val entry = zip.getEntry("files/$path") ?: zip.getEntry(path)
-                    ?: throw IllegalArgumentException("Package file missing: $path")
-                total += entry.size
-                require(total <= 100L * 1024 * 1024) { "Unpacked package exceeds 100 MB." }
-                val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                val expected = item.optString("sha256")
-                if (manifest.optInt("format") == 2) require(expected.matches(Regex("[0-9a-fA-F]{64}"))) { "Missing checksum for $path." }
-                if (expected.isNotBlank()) {
-                    val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                    require(actual.equals(expected, ignoreCase = true)) { "Checksum failed for $path." }
-                }
-            }
-
-            val target = File(filesDir, "extensions/$id/$version")
-            if (target.exists()) target.deleteRecursively()
-            require(target.mkdirs() || target.isDirectory) { "Could not create the application folder." }
-            for (i in 0 until declared.length()) {
-                val item = declared.getJSONObject(i)
-                val path = item.getString("path")
-                val entry = zip.getEntry("files/$path") ?: zip.getEntry(path)!!
-                val out = File(target, path)
-                require(out.canonicalPath.startsWith(target.canonicalPath + File.separator)) { "Unsafe output path." }
-                out.parentFile?.mkdirs()
-                zip.getInputStream(entry).use { input -> out.outputStream().use { output -> input.copyTo(output) } }
-            }
-
-            val packageDir = File(filesDir, "packages").apply { mkdirs() }
-            val savedPackage = File(packageDir, "$id-$version.anc")
-            temp.copyTo(savedPackage, overwrite = true)
-            val packageSha = MessageDigest.getInstance("SHA-256").digest(savedPackage.readBytes())
-                .joinToString("") { "%02x".format(it) }
-            val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
-            val platformList = manifest.optJSONArray("platforms") ?: JSONArray().put("windows")
-            val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
-            val declaresAndroid = (0 until platformList.length()).any { platformList.optString(it) == "android" }
-            val androidSupported = if (declaresAndroid && androidImplementation != null) {
-                val androidEntryPath = androidImplementation.optString("entry")
-                require(androidEntryPath in declaredPaths) { "The Android entry is not covered by the package checksum list." }
-                require(androidImplementation.optString("runtime") == "anchor.compose-schema.v1" &&
-                    androidEntryPath.startsWith("android/") && androidEntryPath.endsWith(".json")) {
-                    "This package declares an unsupported Android runtime."
-                }
-                val androidEntry = zip.getEntry("files/$androidEntryPath")
-                    ?: throw IllegalArgumentException("The Android implementation file is missing.")
-                val appSpec = JSONObject(zip.getInputStream(androidEntry).bufferedReader().use { it.readText() })
-                require(appSpec.optString("runtime") == "anchor.compose-schema.v1" &&
-                    appSpec.optInt("schema") == 1 && appSpec.optString("app_id") == id &&
-                    appSpec.optString("screen") == "tasks" && appSpec.optString("record_type") == "task") {
-                    "This Android implementation is not supported by this ANCHOR build."
-                }
-                true
-            } else false
-            require(!declaresAndroid || androidSupported) { "The package declares Android support but has no supported Android implementation." }
-            val registry = File(filesDir, "installed-apps.json")
-            val old = if (registry.exists()) JSONArray(registry.readText()) else JSONArray()
-            val updated = JSONArray()
-            for (i in 0 until old.length()) {
-                val existing = old.getJSONObject(i)
-                if (existing.optString("id") != id) updated.put(existing)
-            }
-            val app = JSONObject().put("id", id).put("name", name).put("version", version)
-                .put("description", manifest.optString("description"))
-                .put("publisher", manifest.optString("publisher"))
-                .put("installedAt", System.currentTimeMillis())
-                .put("path", "extensions/$id/$version")
-                .put("packagePath", savedPackage.absolutePath)
-                .put("sha256", packageSha).put("signer", signer).put("platforms", platformList)
-                .put("androidSupport", androidSupported)
-            updated.put(app)
-            registry.writeText(updated.toString(2))
-            temp.delete()
-            return "$name installed successfully."
-        }
-    }
 }
 
 data class InstalledApp(
     val id: String, val name: String, val version: String,
     val description: String, val publisher: String, val androidSupport: Boolean,
-    val packagePath: String, val sha256: String, val signer: String, val platforms: List<String>
+    val packagePath: String, val sha256: String, val signer: String, val platforms: List<String>,
+    val iconPath: String = ""
 )
 
-private fun loadApps(context: android.content.Context): List<InstalledApp> {
+internal fun loadApps(context: android.content.Context): List<InstalledApp> {
     val f = File(context.filesDir, "installed-apps.json")
     if (!f.exists()) return emptyList()
     return try {
@@ -254,12 +114,13 @@ private fun loadApps(context: android.content.Context): List<InstalledApp> {
             InstalledApp(o.optString("id"), o.optString("name"), o.optString("version"),
                 o.optString("description"), o.optString("publisher"), o.optBoolean("androidSupport"),
                 o.optString("packagePath"), o.optString("sha256"), o.optString("signer"),
-                (o.optJSONArray("platforms") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } })
+                (o.optJSONArray("platforms") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } },
+                o.optString("iconPath"))
         }
     } catch (_: Exception) { emptyList() }
 }
 
-private fun removeApp(context: android.content.Context, id: String) {
+internal fun removeApp(context: android.content.Context, id: String) {
     val root = File(context.filesDir, "extensions/$id")
     root.deleteRecursively()
     val f = File(context.filesDir, "installed-apps.json")
@@ -275,664 +136,119 @@ private fun removeApp(context: android.content.Context, id: String) {
     }
 }
 
-class TaskDatabase(context: android.content.Context) {
-    private val dao = com.anchor.app.data.local.AnchorDatabase.get(context).dao()
+class TaskDatabase(
+    context: android.content.Context,
+    private val dao: com.anchor.app.data.local.AnchorDao = AnchorDatabase.get(context).dao()
+) {
+    private val localTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
     suspend fun all(): List<TaskItem> = dao.allTasks().map { row ->
         val payload = JSONObject(row.payloadJson)
         TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
-            payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""))
+            payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""),
+            payload.optString("created_at"), payload.optString("finished_at").takeIf { it.isNotBlank() && it != "null" })
     }
     suspend fun add(title: String, due: String, priority: Int) {
+        val clean = TaskRules.cleanTitle(title)
+        require(clean.isNotEmpty()) { "Give the task a title." }
+        require(clean.length <= 200) { "Task titles must be 200 characters or fewer." }
+        val dueDate = due.trim().takeIf { it.isNotEmpty() }?.let {
+            try { java.time.LocalDate.parse(it).toString() }
+            catch (_: Exception) { throw IllegalArgumentException("The due date must look like 2026-12-31, or be left empty.") }
+        }
         val id = java.util.UUID.randomUUID().toString().lowercase()
         val now = System.currentTimeMillis()
-        val payload = JSONObject().put("title", title).put("notes", "").put("priority", priority)
-            .put("status", "todo").put("due", if (due.isBlank()) JSONObject.NULL else due).put("finished_at", JSONObject.NULL).put("created_at", java.time.Instant.now().toString())
-        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
+        val stamp = java.time.LocalDateTime.now().format(localTime)
+        val payload = JSONObject().put("title", clean).put("notes", "").put("priority", priority.coerceIn(0,2))
+            .put("status", "todo").put("due", dueDate ?: JSONObject.NULL)
+            .put("finished_at", JSONObject.NULL).put("created_at", stamp)
+        dao.saveLocalChange(RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
     }
     suspend fun advance(id: String, status: String) {
         val current = dao.record("task-tracker", "task", id) ?: return
         val payload = JSONObject(current.payloadJson)
         val next = when(status) { "todo" -> "doing"; "doing" -> "done"; else -> "todo" }
         payload.put("status", next)
-        payload.put("finished_at", if (next == "done") java.time.Instant.now().toString() else JSONObject.NULL)
-        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis()), "upsert")
+        payload.put("finished_at", if (next == "done") java.time.LocalDateTime.now().format(localTime) else JSONObject.NULL)
+        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis(), deleted=false), "upsert")
+    }
+    suspend fun complete(id: String) {
+        val current = dao.record("task-tracker", "task", id) ?: return
+        val payload = JSONObject(current.payloadJson)
+        if (payload.optString("status") == "done") return
+        payload.put("status", "done")
+        payload.put("finished_at", java.time.LocalDateTime.now().format(localTime))
+        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis(), deleted=false), "upsert")
     }
     suspend fun delete(id: String) {
         val current = dao.record("task-tracker", "task", id) ?: return
         dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
     }
+    fun observeWidgetLayout(surface: String): Flow<List<String>> {
+        val id = AnchorIds.anchorRecordId("layout:$surface")
+        return dao.observeRecord("anchor", "layout", id).map { row ->
+            WidgetLayoutEditor.placements(row?.payloadJson ?: defaultLayout(surface))
+        }
+    }
+    private fun defaultLayout(surface: String): String = WidgetLayoutEditor.change(
+        "{}", "task-tracker", if (surface == "dashboard") "today" else "open-tasks", add = true
+    )
+    suspend fun changeWidgetPlacement(surface: String, app: String, widget: String, add: Boolean) {
+        val id = AnchorIds.anchorRecordId("layout:$surface")
+        val current = dao.record("anchor", "layout", id)
+        val payload = WidgetLayoutEditor.change(current?.payloadJson ?: defaultLayout(surface), app, widget, add)
+        dao.saveLocalChange(
+            RecordEntity("anchor", "layout", id, payload, System.currentTimeMillis()), "upsert"
+        )
+    }
+    suspend fun productivityApps(): List<String> {
+        val id = AnchorIds.anchorRecordId("productivity-apps")
+        val row = dao.record("anchor", "productivity", id) ?: return listOf("task-tracker")
+        val apps = JSONObject(row.payloadJson).optJSONArray("apps") ?: JSONArray()
+        return (0 until apps.length()).map { apps.optString(it) }
+    }
+    suspend fun saveProductivityApps(apps: List<String>) {
+        val id = AnchorIds.anchorRecordId("productivity-apps")
+        // Weights, target, days off and colours are set on the PC. Keep them.
+        val current = dao.record("anchor", "productivity", id)
+        val payload = (current?.let { runCatching { JSONObject(it.payloadJson) }.getOrNull() } ?: JSONObject())
+            .put("apps", JSONArray(apps.distinct()))
+        dao.saveLocalChange(RecordEntity("anchor", "productivity", id, payload.toString(), System.currentTimeMillis()), "upsert")
+    }
+    private val profileId = AnchorIds.anchorRecordId("profile")
+    fun observeProfileName(): Flow<String> = dao.observeRecord("anchor", "profile", profileId).map { row ->
+        if (row == null || row.deleted) "" else
+            runCatching { JSONObject(row.payloadJson) }.getOrNull()?.takeUnless { it.isNull("name") }?.optString("name").orEmpty().trim()
+    }
+    suspend fun saveProfileName(name: String) {
+        val current = dao.record("anchor", "profile", profileId)
+        val payload = (current?.let { runCatching { JSONObject(it.payloadJson) }.getOrNull() } ?: JSONObject())
+            .put("name", name.trim().take(80))
+        dao.saveLocalChange(RecordEntity("anchor", "profile", profileId, payload.toString(), System.currentTimeMillis()), "upsert")
+    }
     suspend fun registerInstalledApp(app: InstalledApp, auth: AnchorAuth) {
         val account = auth.accountId() ?: throw IllegalStateException("Sign in before syncing installed apps.")
         val storagePath = "$account/${app.sha256}.anc"
-        auth.uploadPackage(storagePath, File(app.packagePath).readBytes())
-        val payload = JSONObject().put("app_id", app.id).put("name", app.name).put("version", app.version)
-            .put("sha256", app.sha256).put("storage_path", storagePath).put("signer", app.signer)
-            .put("platforms", JSONArray(app.platforms)).put("installed", true)
-        val recordId = AnchorIds.installedAppRecordId(app.id)
-        dao.saveLocalChange(com.anchor.app.data.local.RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()), "upsert")
+        dao.putPackageState(
+            PackageStateEntity(
+                appId = app.id,
+                version = app.version,
+                sha256 = app.sha256,
+                localPath = app.packagePath,
+                storagePath = storagePath,
+                state = "publish_pending",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
     suspend fun unregisterApp(appId: String) {
+        dao.deletePackageState(appId)
         val recordId = AnchorIds.installedAppRecordId(appId)
         val current = dao.record("anchor", "installed_app", recordId) ?: return
         val payload = JSONObject(current.payloadJson).put("app_id", appId).put("installed", false)
         dao.saveLocalChange(current.copy(payloadJson = payload.toString(), updatedAt = System.currentTimeMillis()), "upsert")
     }
 }
-data class TaskItem(val id: String, val title: String, val due: String?, val priority: Int, val status: String, val notes: String)
-
-private enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
-
-@Composable
-private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> Unit, install: (Uri) -> String, themeMode: String, onThemeChange: (String) -> Unit) {
-    val context = LocalContext.current
-    val appScope = rememberCoroutineScope()
-    val syncDao = remember { AnchorDatabase.get(context).dao() }
-    val pendingCount by syncDao.observePendingCount().collectAsState(initial = 0)
-    val failedCount by syncDao.observeFailedCount().collectAsState(initial = 0)
-    var pendingChanges by remember { mutableIntStateOf(0) }
-    var confirmSignOut by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    LaunchedEffect(showSettings) { if (showSettings) pendingChanges = syncDao.pendingCount() }
-    var section by remember { mutableStateOf(Section.DASHBOARD) }
-    var apps by remember { mutableStateOf(loadApps(context)) }
-    var selectedApp by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var taskVersion by remember { mutableIntStateOf(0) }
-    var serverDraft by remember { mutableStateOf(auth.serverUrl()) }
-    var keyDraft by remember { mutableStateOf(auth.apiKey()) }
-    var syncRunning by remember { mutableStateOf(false) }
-    val syncStatus = when {
-        syncRunning -> "Syncing"
-        !isNetworkAvailable(context) -> "Offline"
-        failedCount > 0 -> "Sync error"
-        pendingCount > 0 -> "Waiting to sync"
-        else -> "Synced"
-    }
-    fun manualSync() {
-        appScope.launch {
-            syncRunning = true
-            try {
-                withContext(kotlinx.coroutines.Dispatchers.IO) { AnchorSyncEngine(context, auth, syncDao).sync() }
-                notice = "All local changes are synced."
-            } catch (e: Exception) {
-                notice = if (!isNetworkAvailable(context)) "Saved on this device. Sync will resume when online."
-                    else "Changes remain saved locally. Sync failed."
-            } finally { syncRunning = false }
-        }
-    }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try {
-                notice = install(uri)
-                apps = loadApps(context)
-                apps.lastOrNull()?.let { installed ->
-                    appScope.launch {
-                        try {
-                            withContext(kotlinx.coroutines.Dispatchers.IO) { taskDb.registerInstalledApp(installed, auth) }
-                            AnchorSyncScheduler.runNow(context)
-                        } catch (e: Exception) {
-                            error = "Installed locally, but package sync could not be completed: ${e.message ?: "connection error"}"
-                        }
-                    }
-                }
-                section = Section.APPS
-            } catch (e: Exception) {
-                error = e.message ?: "Installation failed."
-            }
-        }
-    }
-
-    BoxWithConstraints(Modifier.fillMaxSize().background(CanvasBg)) {
-        val tablet = maxWidth >= 760.dp
-        Column(Modifier.fillMaxSize()) {
-            if (tablet) {
-                TabletHeader(section, onSelect = { section = it }, onSettings = { showSettings = true }, onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
-            } else {
-                PhoneHeader(onAccount = { showSettings = true }, syncStatus = syncStatus, onSync = { manualSync() })
-            }
-            AnimatedContent(
-                targetState = section to selectedApp,
-                transitionSpec = {
-                    val initialIndex = pageOrder(initialState.first, initialState.second)
-                    val targetIndex = pageOrder(targetState.first, targetState.second)
-                    val toEarlier = targetIndex < initialIndex
-                    val enter = if (toEarlier) slideInHorizontally { width -> -width / 3 } else slideInHorizontally { width -> width / 3 }
-                    val exit = if (toEarlier) slideOutHorizontally { width -> width / 3 } else slideOutHorizontally { width -> -width / 3 }
-                    (enter + fadeIn()).togetherWith(exit + fadeOut())
-                },
-                label = "anchor-page-transition"
-            ) { (activeSection, activeApp) ->
-                when {
-                    activeApp == "task-tracker" -> TasksScreen(taskDb, taskVersion, tablet, onChanged = { taskVersion++; AnchorSyncScheduler.runNow(context) }, onBack = { selectedApp = null })
-                    activeSection == Section.DASHBOARD -> DashboardScreen(apps.size, tablet, pendingCount, failedCount)
-                    activeSection == Section.APPS -> AppsScreen(
-                        apps, tablet,
-                        onInstall = { picker.launch(arrayOf("*/*")) },
-                        onOpen = { app -> if (app.id == "task-tracker" && app.androidSupport) selectedApp = app.id else notice = "This package is installed, but it does not contain an Android implementation yet." },
-                        onRemove = { app ->
-                            removeApp(context, app.id)
-                            apps = loadApps(context)
-                            appScope.launch { taskDb.unregisterApp(app.id); AnchorSyncScheduler.runNow(context) }
-                            notice = "${app.name} removed on this account's devices."
-                        }
-                    )
-                    else -> ServicesScreen(apps, tablet)
-                }
-            }
-        }
-        if (!tablet) {
-            PhoneFloatingControls(
-                section = section,
-                onSelect = { section = it; selectedApp = null },
-                onSettings = { showSettings = true },
-                onAccount = { showSettings = true },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
-            )
-        }
-    }
-
-    notice?.let { message ->
-        LaunchedEffect(message) { kotlinx.coroutines.delay(3200); notice = null }
-        SnackbarHost(hostState = remember { SnackbarHostState() }, modifier = Modifier.padding(12.dp).wrapContentSize(Alignment.BottomCenter)) {
-            Snackbar { Text(message) }
-        }
-    }
-    error?.let { message ->
-        AlertDialog(onDismissRequest = { error = null }, title = { Text("Installation failed") },
-            text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
-    }
-    if (showSettings) {
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("ANCHOR settings") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Account", fontWeight = FontWeight.SemiBold)
-                    Text("Signed in as ${auth.username() ?: "ANCHOR user"}", color = Muted, fontSize = 13.sp)
-                    Text("Appearance", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
-                            FilterChip(selected = themeMode == value, onClick = { onThemeChange(value) }, label = { Text(label) })
-                        }
-                    }
-                    OutlinedTextField(serverDraft, { serverDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase project URL") })
-                    OutlinedTextField(keyDraft, { keyDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Supabase publishable key") })
-                    Text("Use a publishable key only. Never use a service_role or secret key.", color = Muted, fontSize = 11.sp)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    try { auth.saveSupabaseConfig(serverDraft, keyDraft); showSettings = false; AnchorSyncScheduler.runNow(context) }
-                    catch (e: Exception) { error = e.message }
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { showSettings = false }) { Text("Close") }
-                    TextButton(onClick = { confirmSignOut = true }) { Text("Sign out", color = Red) }
-                }
-            }
-        )
-    }
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of ANCHOR?") },
-            text = {
-                Text(if (pendingChanges > 0)
-                    "$pendingChanges changes have not been uploaded. Signing out will delete this device's local account data and pending changes."
-                else "This removes the account's local data from this device. Your server data remains available when you sign in again.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmSignOut = false
-                    appScope.launch {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { auth.revokeAndClear() }
-                        syncDao.clearRecords()
-                        syncDao.clearOutbox()
-                        syncDao.clearSyncState()
-                        onSignOut()
-                    }
-                }) { Text("Sign out", color = Red) }
-            },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } }
-        )
-    }
-}
-
-@Composable
-private fun TabletHeader(section: Section, onSelect: (Section) -> Unit, onSettings: () -> Unit, onAccount: () -> Unit, syncStatus: String, onSync: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("ANCHOR", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-        Spacer(Modifier.width(18.dp))
-        Surface(shape = RoundedCornerShape(40.dp), color = CardBg, shadowElevation = 3.dp, modifier = Modifier.weight(1f).widthIn(max = 520.dp)) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
-                val tabWidth = maxWidth / 3
-                val index = Section.values().indexOf(section).coerceAtLeast(0)
-                val capsuleX by animateDpAsState(tabWidth * index, tween(280), label = "tablet-nav-capsule")
-                Box(Modifier.offset(x = capsuleX).width(tabWidth).height(42.dp).clip(RoundedCornerShape(30.dp)).background(Ink))
-                Row(Modifier.fillMaxWidth()) {
-                    Section.values().forEach { item ->
-                        Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(30.dp)).clickable { onSelect(item) }, contentAlignment = Alignment.Center) {
-                            Text(item.label, color = if (section == item) Color.White else Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        SyncStatusButton(syncStatus, onSync)
-        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = Ink) }
-        IconButton(onClick = onAccount) { Icon(Icons.Rounded.AccountCircle, "Account", tint = Ink) }
-    }
-}
-
-@Composable
-private fun PhoneHeader(onAccount: () -> Unit, syncStatus: String, onSync: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("ANCHOR", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-        Spacer(Modifier.weight(1f))
-        SyncStatusButton(syncStatus, onSync)
-        IconButton(onClick = onAccount) { Icon(Icons.Rounded.AccountCircle, "Account", tint = Ink) }
-    }
-}
-@Composable
-private fun SyncStatusButton(status: String, onClick: () -> Unit) {
-    val tint = when (status) { "Synced" -> Green; "Syncing" -> Accent; "Sync error" -> Red; else -> Muted }
-    IconButton(onClick = onClick) { Icon(Icons.Rounded.Wifi, "Sync status: $status. Tap to sync now.", tint = tint) }
-}
-
-private fun isNetworkAvailable(context: android.content.Context): Boolean {
-    val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val network = manager.activeNetwork ?: return false
-    val capabilities = manager.getNetworkCapabilities(network) ?: return false
-    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-}
-
-private fun pageOrder(section: Section, app: String?): Int =
-    if (app != null) 3 else when (section) { Section.APPS -> 0; Section.DASHBOARD -> 1; Section.SERVICES -> 2 }
-
-@Composable
-private fun PhoneFloatingControls(
-    section: Section,
-    onSelect: (Section) -> Unit,
-    onSettings: () -> Unit,
-    onAccount: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(shape = RoundedCornerShape(32.dp), color = CardBg, shadowElevation = 12.dp, modifier = Modifier.weight(1f)) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
-                val tabWidth = maxWidth / 3
-                val index = Section.values().indexOf(section).coerceAtLeast(0)
-                val capsuleX by animateDpAsState(tabWidth * index, tween(280), label = "phone-nav-capsule")
-                Box(Modifier.offset(x = capsuleX).width(tabWidth).height(46.dp).clip(RoundedCornerShape(26.dp)).background(Ink))
-                Row(Modifier.fillMaxWidth()) {
-                    Section.values().forEach { item ->
-                        Box(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(26.dp)).clickable { onSelect(item) }, contentAlignment = Alignment.Center) {
-                            Text(item.label, color = if (section == item) Color.White else Muted, fontSize = 12.sp,
-                                fontWeight = if (section == item) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-        Surface(shape = CircleShape, color = CardBg, shadowElevation = 12.dp, modifier = Modifier.size(50.dp).clickable(onClick = onSettings)) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Settings, "Settings", tint = Ink, modifier = Modifier.size(22.dp)) }
-        }
-        Surface(shape = CircleShape, color = CardBg, shadowElevation = 12.dp, modifier = Modifier.size(50.dp).clickable(onClick = onAccount)) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AccountCircle, "Account", tint = Ink, modifier = Modifier.size(25.dp)) }
-        }
-    }
-}
-
-@Composable
-private fun PageFrame(tablet: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (tablet) 30.dp else 18.dp)
-        .padding(top = if (tablet) 28.dp else 12.dp, bottom = if (tablet) 28.dp else 112.dp), content = content)
-}
-
-@Composable
-private fun DashboardScreen(appCount: Int, tablet: Boolean, pendingCount: Int, failedCount: Int) {
-    PageFrame(tablet) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Overview", fontSize = if (tablet) 28.sp else 25.sp, fontWeight = FontWeight.Bold)
-                Text("Your productivity summary and activity.", color = Muted, fontSize = 13.sp)
-                Spacer(Modifier.height(7.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (failedCount > 0) Red else if (pendingCount > 0) Accent else Green))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        when { failedCount > 0 -> "$failedCount changes need attention"; pendingCount > 0 -> "$pendingCount changes waiting to sync"; else -> "All changes saved" },
-                        color = Muted, fontSize = 11.sp
-                    )
-                }
-            }
-            if (tablet) {
-                Surface(shape = RoundedCornerShape(14.dp), color = CardBg) {
-                    Row(Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Last 7 days", fontSize = 12.sp); Spacer(Modifier.width(16.dp)); Icon(Icons.Rounded.ExpandMore, null)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(22.dp))
-        val cards = listOf(Triple("Habit streak", "0", "Last week: 0"), Triple("Journal entries", "0", "Last week: 0"),
-            Triple("Pages written", "0", "Last week: 0"), Triple("Apps installed", appCount.toString(), "Installed apps"))
-        if (tablet) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { cards.forEach { StatCard(it.first, it.second, it.third, Modifier.weight(1f)) } }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { cards.take(2).forEach { StatCard(it.first, it.second, it.third, Modifier.weight(1f)) } }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { cards.drop(2).forEach { StatCard(it.first, it.second, it.third, Modifier.weight(1f)) } }
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        if (tablet) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                PerformanceCard(Modifier.weight(1.7f).height(330.dp))
-                ProductivityCard(Modifier.weight(1f).height(330.dp))
-            }
-        } else {
-            PerformanceCard(Modifier.fillMaxWidth().height(270.dp))
-            Spacer(Modifier.height(14.dp))
-            ProductivityCard(Modifier.fillMaxWidth().height(290.dp))
-        }
-        Spacer(Modifier.height(20.dp))
-        Text("Your workspace", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text("Install ANCHOR applications to add tools and start building your productivity history.", color = Muted, fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun StatCard(title: String, value: String, footer: String, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = CardBg, shadowElevation = 2.dp) {
-        Column(Modifier.padding(if (title.length > 12) 14.dp else 17.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Box(Modifier.size(28.dp).clip(CircleShape).background(CanvasBg), contentAlignment = Alignment.Center) {
-                    Icon(when(title) { "Habit streak" -> Icons.Rounded.Check; "Journal entries" -> Icons.Rounded.EditNote; "Pages written" -> Icons.Rounded.Article; else -> Icons.Rounded.Apps }, null, tint = Ink, modifier = Modifier.size(15.dp))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(footer, fontSize = 10.sp, color = Muted, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun PerformanceCard(modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = CardBg, shadowElevation = 2.dp) {
-        Column(Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Performance Overview", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                Text("Last 7 days  ⌄", color = Muted, fontSize = 11.sp)
-            }
-            Spacer(Modifier.height(18.dp))
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize().padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 28.dp)) {
-                    for (i in 0..4) {
-                        val y = size.height * i / 4f
-                        drawLine(Line, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                    }
-                    val labels = listOf("Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed")
-                    labels.forEachIndexed { i, _ ->
-                        val x = size.width * i / 6f
-                        drawCircle(if (IsDark) Color(0xFF343B44) else Color(0xFFE5E7EA), 3.dp.toPx(), Offset(x, size.height))
-                    }
-                }
-                Text("No activity recorded for this period yet", color = Muted, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProductivityCard(modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = CardBg, shadowElevation = 2.dp) {
-        Column(Modifier.padding(20.dp)) {
-            Text("Productivity Score", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    val stroke = 13.dp.toPx()
-                    val diameter = size.width.coerceAtMost(size.height * 1.8f)
-                    val top = (size.height - diameter / 2f) / 2f
-                    val rect = androidx.compose.ui.geometry.Rect((size.width-diameter)/2f, top, (size.width+diameter)/2f, top+diameter)
-                    for (i in 0 until 36) {
-                        drawArc(if (IsDark) Color(0xFF343B44) else Color(0xFFF0F1F2), 180f + i * 5f, 3f, false, rect.topLeft, Size(rect.width, rect.height), style = Stroke(stroke, cap = StrokeCap.Butt))
-                    }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("0.0%", fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                    Text("Productivity", color = Muted, fontSize = 11.sp)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiniMetric("Habits done", "0", Modifier.weight(1f))
-                MiniMetric("Pages written", "0", Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniMetric(title: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(16.dp), color = CardBg, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
-        Column(Modifier.padding(13.dp)) {
-            Text(title, color = Muted, fontSize = 11.sp)
-            Text(value, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun AppsScreen(apps: List<InstalledApp>, tablet: Boolean, onInstall: () -> Unit, onOpen: (InstalledApp) -> Unit, onRemove: (InstalledApp) -> Unit) {
-    PageFrame(tablet) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Applications", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text("Extend ANCHOR with installable .anc applications.", color = Muted, fontSize = 13.sp)
-            }
-            Button(onClick = onInstall, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-                Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(if (tablet) "Install .anc" else "Install")
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Inventory2, null, tint = Accent)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Installed applications", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(apps.size.toString(), color = Muted, fontSize = 12.sp)
-                }
-                Spacer(Modifier.height(12.dp))
-                if (apps.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 34.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.Apps, null, tint = Muted, modifier = Modifier.size(38.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text("No applications installed", fontWeight = FontWeight.Medium)
-                            Text("Choose an .anc package to get started.", color = Muted, fontSize = 12.sp)
-                        }
-                    }
-                } else {
-                    apps.forEachIndexed { index, app ->
-                        if (index > 0) HorizontalDivider(color = Line)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(if (IsDark) Color(0xFF3A2922) else Color(0xFFFFF0E9)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Extension, null, tint = Accent)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(app.name, fontWeight = FontWeight.SemiBold)
-                                Text("v${app.version} · ${if (app.androidSupport) "Android ready" else "Android implementation needed"}", color = Muted, fontSize = 11.sp)
-                                if (app.description.isNotBlank()) Text(app.description, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            TextButton(onClick = { onOpen(app) }) { Text("Open") }
-                            IconButton(onClick = { onRemove(app) }) { Icon(Icons.Rounded.DeleteOutline, "Uninstall", tint = Muted) }
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Surface(shape = RoundedCornerShape(18.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Security, null, tint = Green)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Private installation", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Packages are extracted into ANCHOR's private app storage. Package paths and declared SHA-256 checksums are validated.", color = Muted, fontSize = 11.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ServicesScreen(apps: List<InstalledApp>, tablet: Boolean) {
-    PageFrame(tablet) {
-        Text("Services", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("Background services provided by installed applications.", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(20.dp))
-        Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                if (apps.none { it.id == "task-tracker" }) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.Sync, null, tint = Muted, modifier = Modifier.size(36.dp))
-                            Text("No services registered", fontWeight = FontWeight.Medium)
-                            Text("Installed apps can register services with ANCHOR.", color = Muted, fontSize = 12.sp)
-                        }
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (IsDark) Color(0xFF1D352C) else Color(0xFFE8F5EF)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.CheckCircle, null, tint = Green)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Tasks storage service", fontWeight = FontWeight.SemiBold)
-                            Text("task-tracker · Local SQLite database", color = Muted, fontSize = 11.sp)
-                        }
-                        Text("Ready", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TasksScreen(db: TaskDatabase, revision: Int, tablet: Boolean, onChanged: () -> Unit, onBack: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var due by remember { mutableStateOf("") }
-    var priority by remember { mutableIntStateOf(1) }
-    var filter by remember { mutableStateOf("Open") }
-    var validation by remember { mutableStateOf<String?>(null) }
-    var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(revision) { tasks = db.all() }
-    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-    val open = tasks.filter { it.status != "done" }
-    val overdue = open.count { !it.due.isNullOrBlank() && it.due < today }
-    val done = tasks.count { it.status == "done" }
-    PageFrame(tablet) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
-            Column {
-                Text("Tasks", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text("Things to do. Overdue tasks are marked in red.", color = Muted, fontSize = 12.sp)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Text("New task", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(title, { title = it; validation = null }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("What needs doing?") })
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(due, { due = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("Due YYYY-MM-DD") })
-                    var expanded by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(onClick = { expanded = true }) { Text(listOf("Low", "Normal", "High")[priority]) }
-                        DropdownMenu(expanded, { expanded = false }) {
-                            listOf("Low", "Normal", "High").forEachIndexed { i, label -> DropdownMenuItem(text = { Text(label) }, onClick = { priority = i; expanded = false }) }
-                        }
-                    }
-                }
-                if (validation != null) Text(validation!!, color = Red, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    val clean = title.trim().replace(Regex("\\s+"), " ")
-                    when {
-                        clean.isEmpty() -> validation = "Give the task a title."
-                        clean.length > 200 -> validation = "Keep the title under 200 characters."
-                        due.isNotBlank() && !due.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) -> validation = "Use YYYY-MM-DD for the due date."
-                        else -> {
-                            scope.launch {
-                                db.add(clean, due, priority)
-                                title = ""; due = ""; validation = null
-                                onChanged()
-                            }
-                        }
-                    }
-                }, modifier = Modifier.align(Alignment.End), shape = RoundedCornerShape(12.dp)) { Text("Add task") }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MiniMetric("Open", open.size.toString(), Modifier.weight(1f))
-            MiniMetric("Overdue", overdue.toString(), Modifier.weight(1f))
-            MiniMetric("Done", done.toString(), Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(14.dp))
-        Surface(color = CardBg, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tasks", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    listOf("Open", "Done", "All").forEach { item ->
-                        TextButton(onClick = { filter = item }, contentPadding = PaddingValues(horizontal = 7.dp)) {
-                            Text(item, color = if (filter == item) Ink else Muted, fontWeight = if (filter == item) FontWeight.Bold else FontWeight.Normal, fontSize = 12.sp)
-                        }
-                    }
-                }
-                val shown = tasks.filter { filter == "All" || (filter == "Open" && it.status != "done") || (filter == "Done" && it.status == "done") }
-                if (shown.isEmpty()) Text("Nothing here yet.", color = Muted, modifier = Modifier.padding(vertical = 24.dp))
-                shown.forEach { task ->
-                    HorizontalDivider(color = Line)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(task.title, fontWeight = FontWeight.SemiBold, color = if (task.status == "done") Muted else Ink)
-                            val status = when(task.status) { "todo" -> "To do"; "doing" -> "In progress"; else -> "Done" }
-                            val p = listOf("Low", "Normal", "High")[task.priority.coerceIn(0,2)]
-                            Text(buildString {
-                                append(status); append(" · "); append(p)
-                                if (!task.due.isNullOrBlank()) { append(" · "); append(if (task.due < today && task.status != "done") "Overdue " else "Due "); append(task.due) }
-                            }, color = if (!task.due.isNullOrBlank() && task.due < today && task.status != "done") Red else Muted, fontSize = 11.sp)
-                        }
-                        TextButton(onClick = { scope.launch { db.advance(task.id, task.status); onChanged() } }) {
-                            Text(when(task.status) { "todo" -> "Start"; "doing" -> "Finish"; else -> "Reopen" }, fontSize = 12.sp)
-                        }
-                        IconButton(onClick = { scope.launch { db.delete(task.id); onChanged() } }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Muted) }
-                    }
-                }
-            }
-        }
-    }
-}
+data class TaskItem(
+    val id: String, val title: String, val due: String?, val priority: Int,
+    val status: String, val notes: String, val createdAt: String = "", val finishedAt: String? = null
+)

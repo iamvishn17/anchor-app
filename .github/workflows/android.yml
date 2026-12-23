@@ -25,12 +25,58 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Read app version
+        id: app-version
+        run: echo "name=$(awk -F '"' '/versionName =/ {print $2}' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Run JVM tests
+        run: gradle --no-daemon test
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run instrumentation tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          profile: pixel_6
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: gradle --no-daemon connectedDebugAndroidTest
+      - name: Print screenshots
+        if: always()
+        run: |
+          find app/build/outputs/connected_android_test_additional_output -name '*.jpg' 2>/dev/null | sort | while read -r f; do
+            echo "IMG-BEGIN $(basename "$f")"; base64 -w 3000 "$f"; echo "IMG-END"
+          done
+      - name: Upload test reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ANCHOR-Android-debug
+          name: ANCHOR-Test-Reports
+          path: |
+            app/build/reports/androidTests
+            app/build/outputs/androidTest-results
+            app/build/outputs/connected_android_test_additional_output
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload Room schemas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ANCHOR-Room-Schemas
+          path: app/schemas
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ANCHOR-Android-${{ steps.app-version.outputs.name }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

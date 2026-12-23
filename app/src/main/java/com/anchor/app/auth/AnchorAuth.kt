@@ -1,6 +1,7 @@
 package com.anchor.app.auth
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -11,6 +12,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class AnchorSession(val accountId: String, val username: String, val accessToken: String, val refreshToken: String)
 
@@ -18,18 +22,34 @@ class AnchorAuth(context: Context) {
     companion object {
         private const val DEFAULT_SUPABASE_URL = "https://mpjcrlhvhrrfaghvirns.supabase.co"
         private const val DEFAULT_PUBLISHABLE_KEY = "sb_publishable_Jm_k3ZXrVlqeexSr4xi0aA_5hq2Siao"
+        @Volatile private var INSTANCE: AnchorAuth? = null
+        fun get(context: Context): AnchorAuth = INSTANCE ?: synchronized(this) {
+            INSTANCE ?: AnchorAuth(context.applicationContext).also { INSTANCE = it }
+        }
     }
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("anchor_settings", Context.MODE_PRIVATE)
-    private val secure = EncryptedSharedPreferences.create(
-        app, "anchor_secrets",
-        MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
+    private val secure: SharedPreferences = createSecurePreferences(app)
+    private fun createSecurePreferences(context: Context): SharedPreferences {
+        fun create() = EncryptedSharedPreferences.create(
+            context, "anchor_secrets",
+            MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+        return try {
+            create()
+        } catch (_: Exception) {
+            context.deleteSharedPreferences("anchor_secrets")
+            create()
+        }
+    }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
     @Volatile private var accessToken: String? = null
     @Volatile private var accountChanged = false
+    @Volatile private var sessionExpired = false
+    private val mutableAccountState = MutableStateFlow(secure.getString("account_id", null))
+    val accountState: StateFlow<String?> = mutableAccountState.asStateFlow()
 
     fun serverUrl(): String = prefs.getString("supabase_url", DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
     fun apiKey(): String = secure.getString("supabase_publishable_key", DEFAULT_PUBLISHABLE_KEY) ?: DEFAULT_PUBLISHABLE_KEY
@@ -54,9 +74,11 @@ class AnchorAuth(context: Context) {
     }
     fun username(): String? = secure.getString("email", null)
     fun accountId(): String? = secure.getString("account_id", null)
+    fun lastAccountId(): String? = prefs.getString("last_account_id", null)
     fun hasRefreshToken(): Boolean = secure.getString("refresh_token", null) != null
     fun isSignedIn(): Boolean = hasRefreshToken()
     fun consumeAccountChanged(): Boolean { val changed = accountChanged; accountChanged = false; return changed }
+    fun consumeSessionExpired(): Boolean { val expired = sessionExpired; sessionExpired = false; return expired }
 
     fun register(email: String, password: String, confirmation: String): AnchorSession {
         validateCredentials(email, password)
@@ -81,6 +103,7 @@ class AnchorAuth(context: Context) {
         accountChanged = previousAccount != null && previousAccount != account
         prefs.edit().putString("last_account_id", account).apply()
         accessToken = access
+        mutableAccountState.value = account
         secure.edit().putString("email", email).putString("account_id", account).putString("refresh_token", refresh)
             .putLong("expires_at", json.optLong("expires_at", System.currentTimeMillis() / 1000L + json.optLong("expires_in", 3600L))).apply()
         return AnchorSession(account, email, access, refresh)
@@ -139,6 +162,7 @@ class AnchorAuth(context: Context) {
     fun clearSession() {
         accountId()?.let { prefs.edit().putString("last_account_id", it).apply() }
         accessToken = null
+        mutableAccountState.value = null
         secure.edit().remove("email").remove("account_id").remove("refresh_token")
             .remove("expires_at").apply()
     }
@@ -156,13 +180,21 @@ class AnchorAuth(context: Context) {
         else if (path.endsWith("/logout")) builder.post(ByteArray(0).toRequestBody(null))
         http.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            val parsed = if (text.isBlank()) JSONObject() else JSONObject(text)
+            val parsed = try {
+                if (text.isBlank()) JSONObject() else JSONObject(text)
+            } catch (_: Exception) {
+                throw AnchorApiException(response.code, "invalid_response",
+                    "Supabase returned a non-JSON response (HTTP ${response.code}).")
+            }
             if (response.code !in accepted) {
                 val code = parsed.optString("code")
                 val message = parsed.optString("msg").ifBlank { parsed.optString("message").ifBlank {
                     parsed.optString("error_description").ifBlank { parsed.optString("error").ifBlank { "Supabase returned HTTP ${response.code}." } }
                 } }
-                if (response.code == 401 && path.startsWith("/auth/v1/token")) clearSession()
+                if ((response.code == 400 || response.code == 401) && path.contains("grant_type=refresh_token")) {
+                    sessionExpired = true
+                    clearSession()
+                }
                 throw AnchorApiException(response.code, code, message)
             }
             return parsed

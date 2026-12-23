@@ -8,6 +8,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import com.anchor.app.data.local.AnchorIds
 import java.util.concurrent.TimeUnit
 
 class AnchorSyncEngine(private val context: Context, private val auth: AnchorAuth, private val dao: AnchorDao) {
@@ -18,15 +20,58 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
 
     suspend fun sync() = mutex.withLock {
         val account = auth.accountId() ?: return@withLock
+        // Last line of defence: never send one account's records or changes to another account.
+        val owner = dao.lastAccountId()
+        if (owner != null && owner != account) clearLocalData(context.applicationContext, dao)
         auth.registerDevice()
         var state = dao.syncState(account) ?: SyncStateEntity(account, auth.deviceId())
         dao.resetSending()
         if (!state.snapshotDone) {
-            dao.clearSyncedRecords()
             state = snapshot(state)
         }
         push()
+        publishPendingPackages()
+        push()
         pull(state)
+    }
+
+    private suspend fun publishPendingPackages() {
+        val account = auth.accountId() ?: return
+        val registryFile = File(context.filesDir, "installed-apps.json")
+        val registry = runCatching { JSONArray(registryFile.readText()) }.getOrDefault(JSONArray())
+        for (packageState in dao.pendingPackageStates()) {
+            try {
+                val packageFile = File(packageState.localPath)
+                require(packageFile.isFile) { "The locally installed package archive is missing." }
+                val storagePath = packageState.storagePath ?: "$account/${packageState.sha256}.anc"
+                auth.uploadPackage(storagePath, packageFile.readBytes())
+                val app = (0 until registry.length()).mapNotNull { registry.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == packageState.appId }
+                    ?: throw IllegalStateException("The installed app registry entry is missing.")
+                val platforms = app.optJSONArray("platforms") ?: JSONArray()
+                val recordId = AnchorIds.installedAppRecordId(packageState.appId)
+                val current = dao.record("anchor", "installed_app", recordId)
+                val payload = (current?.let { runCatching { JSONObject(it.payloadJson) }.getOrNull() } ?: JSONObject())
+                    .put("app_id", packageState.appId)
+                    .put("name", app.optString("name"))
+                    .put("version", packageState.version)
+                    .put("sha256", packageState.sha256)
+                    .put("storage_path", storagePath)
+                    .put("signer", app.optString("signer"))
+                    .put("platforms", platforms)
+                    .put("installed", true)
+                dao.saveLocalChange(
+                    RecordEntity("anchor", "installed_app", recordId, payload.toString(), System.currentTimeMillis()),
+                    "upsert"
+                )
+                dao.updatePackageState(packageState.appId, "installed", storagePath, null, System.currentTimeMillis())
+            } catch (error: Exception) {
+                dao.updatePackageState(
+                    packageState.appId, "publish_pending", packageState.storagePath,
+                    error.message ?: "Package publishing is waiting to retry.", System.currentTimeMillis()
+                )
+            }
+        }
     }
 
     private suspend fun snapshot(initial: SyncStateEntity): SyncStateEntity {
@@ -34,15 +79,16 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
         var type = ""
         var id = ZERO_UUID
         var seq = 0L
+        val seen = HashSet<RecordKey>()
         while (true) {
             val result = auth.rpc("sync_snapshot", JSONObject().put("p_limit", 500)
                 .put("p_app", app).put("p_type", type).put("p_id", id))
             seq = result.optLong("snapshot_seq", seq)
             val rows = result.optJSONArray("records") ?: JSONArray()
             for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                val old = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
-                if (old?.syncState != "pending" && old?.syncState != "failed") dao.putRecord(row.toRecord())
+                val record = rows.getJSONObject(i).toRecord()
+                seen += RecordKey(record.appId, record.recordType, record.id)
+                dao.applyServerRecord(record)
             }
             val next = result.optString("next_app")
             if (next.isBlank() || next == "null") break
@@ -50,6 +96,8 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             type = result.optString("next_type")
             id = result.optString("next_id")
         }
+        // Only now: a snapshot that breaks off half-way must not empty the phone.
+        dao.removeSyncedExcept(seen)
         return initial.copy(lastSeq = seq, snapshotSeq = seq, snapshotDone = true,
             lastSuccessAt = System.currentTimeMillis(), lastError = null).also { dao.putSyncState(it) }
     }
@@ -83,18 +131,20 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                 val op = ops.firstOrNull { it.opId == item.optString("op_id") } ?: continue
                 when (item.optString("status")) {
                     "applied", "duplicate" -> {
-                        dao.deleteOutbox(op.opId)
-                        dao.markSynced(op.appId, op.recordType, op.recordId, item.optLong("version"), item.optLong("server_seq"))
+                        dao.acknowledgeOperation(
+                            op.opId, op.appId, op.recordType, op.recordId,
+                            item.optLong("version"), item.optLong("server_seq")
+                        )
                     }
                     "superseded" -> {
-                        item.optJSONObject("record")?.let { dao.putRecord(it.toRecord()) }
-                        dao.deleteOutbox(op.opId)
+                        dao.applySupersededOperation(op.opId, item.optJSONObject("record")?.toRecord())
                     }
                     "rejected" -> {
                         val message = item.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
                             ?: "This change was rejected by Supabase."
-                        dao.updateOutbox(op.opId, "failed", op.attempts, 0, message)
-                        dao.markFailed(op.appId, op.recordType, op.recordId, message)
+                        dao.rejectOperation(
+                            op.opId, op.appId, op.recordType, op.recordId, op.attempts, message
+                        )
                     }
                 }
             }
@@ -109,8 +159,7 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
             val changes = result.optJSONArray("changes") ?: JSONArray()
             for (i in 0 until changes.length()) {
                 val row = changes.getJSONObject(i)
-                val local = dao.record(row.getString("app_id"), row.getString("record_type"), row.getString("id"))
-                if (local?.syncState != "pending" && local?.syncState != "failed") dao.putRecord(row.toRecord())
+                dao.applyServerRecord(row.toRecord())
             }
             state = state.copy(lastSeq = result.optLong("next_since", state.lastSeq),
                 lastSuccessAt = System.currentTimeMillis(), lastError = null)
@@ -129,7 +178,7 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
 
 class AnchorSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        val auth = AnchorAuth(applicationContext)
+        val auth = AnchorAuth.get(applicationContext)
         if (!auth.isSignedIn()) Result.success() else {
             AnchorSyncEngine(applicationContext, auth, AnchorDatabase.get(applicationContext).dao()).sync()
             Result.success()

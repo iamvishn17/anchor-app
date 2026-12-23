@@ -1,0 +1,315 @@
+package com.anchor.app.packages
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.zip.ZipFile
+
+/**
+ * Installs declarative .anc packages without executing package-supplied code.
+ * All archive I/O and filesystem mutations run off the main thread.
+ */
+class PackageInstaller(private val context: Context) {
+    suspend fun install(uri: Uri): String = withContext(Dispatchers.IO) {
+        installBlocking(uri)
+    }
+
+    private fun installBlocking(uri: Uri): String {
+        val token = UUID.randomUUID().toString()
+        val incoming = File(context.cacheDir, "incoming-$token.anc")
+        var staging: File? = null
+        var archiveTemp: File? = null
+        var registryTemp: File? = null
+        var targetBackup: File? = null
+        var archiveBackup: File? = null
+        var registryBackup: File? = null
+        var targetDir: File? = null
+        var savedArchive: File? = null
+        val registryFile = File(context.filesDir, "installed-apps.json")
+        var targetInstalled = false
+        var archiveInstalled = false
+        var registryInstalled = false
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(incoming).use { output -> copyLimited(input, output, MAX_ARCHIVE_BYTES) }
+            } ?: throw IllegalArgumentException("Could not read the selected package.")
+
+            ZipFile(incoming).use { zip ->
+                val manifestEntry = zip.getEntry("manifest.json")
+                    ?: throw IllegalArgumentException("This .anc package has no manifest.json.")
+                val manifestText = zip.getInputStream(manifestEntry).use { readTextLimited(it, MAX_MANIFEST_BYTES) }
+                val manifest = JSONObject(manifestText)
+                val id = manifest.optString("id")
+                val name = manifest.optString("name")
+                val version = manifest.optString("version")
+                val publisher = manifest.optString("publisher")
+                validatePackageIdentity(id, version, name, publisher)
+                val format = manifest.optInt("format", 0)
+                require(format in 1..2) { "Unsupported .anc package format." }
+
+                val declared = manifest.optJSONArray("files") ?: JSONArray()
+                require(declared.length() > 0) { "The package does not declare any files." }
+                val paths = linkedSetOf<String>()
+                val entries = mutableListOf<Pair<String, java.util.zip.ZipEntry>>()
+                var unpackedBytes = 0L
+                for (index in 0 until declared.length()) {
+                    val item = declared.getJSONObject(index)
+                    val path = item.getString("path")
+                    validatePackagePath(path)
+                    require(paths.add(path)) { "The package lists $path more than once." }
+                    val extension = path.substringAfterLast('.', "").lowercase()
+                    require(extension in ALLOWED_EXTENSIONS) { "Unsupported package file type: $path" }
+                    if (format == 2) {
+                        require(path.startsWith("windows/app/") || path.startsWith("android/")) {
+                            "Invalid format-2 package path: $path"
+                        }
+                    } else {
+                        require(path.startsWith("app/")) { "Legacy packages may only contain app/ files." }
+                    }
+                    val entry = zip.getEntry("files/$path") ?: zip.getEntry(path)
+                        ?: throw IllegalArgumentException("Package file missing: $path")
+                    require(!entry.isDirectory) { "Package file is a directory: $path" }
+                    val expected = item.optString("sha256")
+                    if (format == 2) require(expected.matches(Regex("[0-9a-fA-F]{64}"))) {
+                        "Missing checksum for $path."
+                    }
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val actualBytes = zip.getInputStream(entry).use { input ->
+                        val buffer = ByteArray(8192)
+                        var count = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            count += read
+                            unpackedBytes += read
+                            require(unpackedBytes <= MAX_UNPACKED_BYTES) {
+                                "Unpacked package exceeds 100 MB."
+                            }
+                            digest.update(buffer, 0, read)
+                        }
+                        count
+                    }
+                    require(entry.size < 0 || entry.size == actualBytes) {
+                        "Package entry size is inconsistent: $path"
+                    }
+                    if (expected.isNotBlank()) {
+                        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                        require(actual.equals(expected, ignoreCase = true)) {
+                            "Checksum failed for $path."
+                        }
+                    }
+                    entries += path to entry
+                }
+
+                val platformList = manifest.optJSONArray("platforms") ?: JSONArray().put("windows")
+                val declaresAndroid = (0 until platformList.length()).any {
+                    platformList.optString(it) == "android"
+                }
+                val androidImplementation = manifest.optJSONObject("implementations")?.optJSONObject("android")
+                val androidSupported = if (declaresAndroid && androidImplementation != null) {
+                    val entryPath = androidImplementation.optString("entry")
+                    validateDeclaredAndroidEntry(entryPath, paths)
+                    require(androidImplementation.optString("runtime").isNotBlank() &&
+                        entryPath.startsWith("android/") && entryPath.endsWith(".json")) {
+                        "The Android implementation must declare a runtime and a JSON entry."
+                    }
+                    val descriptorEntry = entries.first { it.first == entryPath }.second
+                    val descriptor = JSONObject(zip.getInputStream(descriptorEntry).use {
+                        readTextLimited(it, MAX_MANIFEST_BYTES)
+                    })
+                    require(descriptor.optString("runtime").isNotBlank() &&
+                        descriptor.optString("app_id") == id) {
+                        "The Android descriptor must contain a runtime and matching app_id."
+                    }
+                    true
+                } else false
+                require(!declaresAndroid || androidSupported) {
+                    "The package declares Android support but has no supported Android implementation."
+                }
+
+                val declaredIcon = manifest.optJSONObject("icons")?.optString("android").orEmpty()
+                val iconPath = declaredIcon.ifBlank {
+                    if (format == 2 && "android/icon.png" in paths) "android/icon.png"
+                    else manifest.optString("icon")
+                }
+                validatePackageIconPath(iconPath, paths)
+
+                val extensionsRoot = File(context.filesDir, "extensions").canonicalFile
+                val appRoot = File(extensionsRoot, id).canonicalFile
+                val target = File(appRoot, version).canonicalFile
+                targetDir = target
+                require(target.parentFile?.parentFile == extensionsRoot &&
+                    target.parentFile?.name == id && target.name == version) {
+                    "Unsafe application installation folder."
+                }
+                require(appRoot.mkdirs() || appRoot.isDirectory) {
+                    "Could not create the application folder."
+                }
+                staging = File(appRoot, ".tmp-$token")
+                require(staging!!.mkdirs()) { "Could not create the temporary application folder." }
+
+                var extractedBytes = 0L
+                for ((relativePath, entry) in entries) {
+                    val output = File(staging!!, relativePath)
+                    require(output.canonicalPath.startsWith(staging!!.canonicalPath + File.separator)) {
+                        "Unsafe output path."
+                    }
+                    output.parentFile?.mkdirs()
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    zip.getInputStream(entry).use { input ->
+                        FileOutputStream(output).use { sink ->
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                extractedBytes += read
+                                require(extractedBytes <= MAX_UNPACKED_BYTES) {
+                                    "Unpacked package exceeds 100 MB."
+                                }
+                                digest.update(buffer, 0, read)
+                                sink.write(buffer, 0, read)
+                            }
+                        }
+                    }
+                    val expected = declared.getJSONObject(entries.indexOfFirst { it.first == relativePath }).optString("sha256")
+                    if (expected.isNotBlank()) {
+                        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                        require(actual.equals(expected, ignoreCase = true)) {
+                            "Checksum failed while extracting $relativePath."
+                        }
+                    }
+                }
+
+                val packageDir = File(context.filesDir, "packages").apply { mkdirs() }
+                val archiveDestination = File(packageDir, "$id-$version.anc")
+                savedArchive = archiveDestination
+                archiveTemp = File(packageDir, ".$id-$version-$token.tmp")
+                incoming.copyTo(archiveTemp!!, overwrite = true)
+                val packageSha = sha256(archiveTemp!!)
+                val signer = manifest.optJSONObject("signature")?.optString("key_id").orEmpty()
+
+                val oldRegistry = if (registryFile.isFile) JSONArray(registryFile.readText()) else JSONArray()
+                val updated = JSONArray()
+                for (index in 0 until oldRegistry.length()) {
+                    val existing = oldRegistry.getJSONObject(index)
+                    if (existing.optString("id") != id) updated.put(existing)
+                }
+                updated.put(JSONObject()
+                    .put("id", id).put("name", name).put("version", version)
+                    .put("description", manifest.optString("description"))
+                    .put("publisher", publisher).put("installedAt", System.currentTimeMillis())
+                    .put("path", "extensions/$id/$version")
+                    .put("packagePath", archiveDestination.absolutePath)
+                    .put("sha256", packageSha).put("signer", signer)
+                    .put("platforms", platformList).put("androidSupport", androidSupported)
+                    .put("iconPath", iconPath))
+                registryTemp = File(context.filesDir, ".installed-apps-$token.tmp")
+                registryTemp!!.writeText(updated.toString(2))
+
+                if (target.exists()) {
+                    targetBackup = File(appRoot, ".backup-$token")
+                    require(target.renameTo(targetBackup!!)) { "Could not preserve the previous app version." }
+                }
+                if (archiveDestination.exists()) {
+                    archiveBackup = File(packageDir, ".backup-$id-$token")
+                    require(archiveDestination.renameTo(archiveBackup!!)) { "Could not preserve the previous package archive." }
+                }
+                if (registryFile.exists()) {
+                    registryBackup = File(context.filesDir, ".installed-apps-$token.backup")
+                    require(registryFile.renameTo(registryBackup!!)) { "Could not preserve the previous app registry." }
+                }
+                require(staging!!.renameTo(target)) { "Could not activate the new application version." }
+                targetInstalled = true
+                require(archiveTemp!!.renameTo(archiveDestination)) { "Could not save the installed package archive." }
+                archiveInstalled = true
+                require(registryTemp!!.renameTo(registryFile)) { "Could not save the installed app registry." }
+                registryInstalled = true
+
+                targetBackup?.deleteRecursively()
+                archiveBackup?.delete()
+                registryBackup?.delete()
+                appRoot.listFiles()?.filter {
+                    it.isDirectory && it.name != version && !it.name.startsWith(".")
+                }?.forEach { it.deleteRecursively() }
+                packageDir.listFiles()?.filter {
+                    it.isFile && it.name.startsWith("$id-") && it.name.endsWith(".anc") && it != archiveDestination
+                }?.forEach { it.delete() }
+                return "$name installed successfully."
+            }
+        } catch (error: Exception) {
+            if (targetInstalled) targetDir?.deleteRecursively()
+            targetBackup?.let { backup ->
+                val destination = targetDir
+                if (destination != null && !destination.exists()) backup.renameTo(destination)
+            }
+            if (archiveInstalled) savedArchive?.delete()
+            archiveBackup?.let { backup ->
+                val destination = savedArchive
+                if (destination != null && !destination.exists()) backup.renameTo(destination)
+            }
+            if (registryInstalled) registryFile.delete()
+            registryBackup?.let { backup ->
+                if (!registryFile.exists()) backup.renameTo(registryFile)
+            }
+            throw error
+        } finally {
+            incoming.delete()
+            staging?.deleteRecursively()
+            archiveTemp?.delete()
+            registryTemp?.delete()
+        }
+    }
+
+    private fun copyLimited(input: java.io.InputStream, output: FileOutputStream, limit: Long) {
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= limit) { "Package exceeds the 50 MB limit." }
+            output.write(buffer, 0, read)
+        }
+    }
+
+    private fun readTextLimited(input: java.io.InputStream, limit: Int): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= limit) { "Package manifest is too large." }
+            output.write(buffer, 0, read)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        private const val MAX_ARCHIVE_BYTES = 50L * 1024 * 1024
+        private const val MAX_UNPACKED_BYTES = 100L * 1024 * 1024
+        private const val MAX_MANIFEST_BYTES = 1024 * 1024
+        private val ALLOWED_EXTENSIONS = setOf("py", "json", "txt", "md", "qss", "png", "svg")
+    }
+}
