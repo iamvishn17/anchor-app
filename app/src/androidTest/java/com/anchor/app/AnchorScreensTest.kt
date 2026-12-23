@@ -34,6 +34,7 @@ import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.docs.DocStore
+import com.anchor.app.testutil.Emulator
 import com.anchor.app.testutil.DOC_WRITER
 import com.anchor.app.testutil.HABITS
 import com.anchor.app.testutil.LocalTestHttpServer
@@ -149,11 +150,7 @@ class AnchorScreensTest {
     private fun picture(name: String) {
         rule.waitForIdle()
         Thread.sleep(500)
-        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val full = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
-        val small = Bitmap.createScaledBitmap(full.copy(Bitmap.Config.ARGB_8888, false), 480, 480 * full.height / full.width, true)
-        File(folder).mkdirs()
-        File(folder, "$name.jpg").outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 72, it) }
+        com.anchor.app.testutil.Emulator.picture(name)
     }
 
     private fun waitFor(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -246,6 +243,7 @@ class AnchorScreensTest {
         waitFor("Physics report"); picture("60-docs")
         tap("Physics report"); waitFor("Edit"); Thread.sleep(1500); picture("61-document")
         tap("Edit"); rule.waitUntil(10_000) { rule.onAllNodesWithText("Normal text ▾").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithText("Done").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(1200)
+        com.anchor.app.testutil.Emulator.clearErrorBoxes()
         for (letter in "Typed on the phone, twice. ") { InstrumentationRegistry.getInstrumentation().sendStringSync(letter.toString()); Thread.sleep(70) }
         Thread.sleep(700); picture("62-editing")
         fun text() = runBlocking { DocStore(context, dao).let { it.html(it.document("doc-1")!!) } }
@@ -302,14 +300,17 @@ class AnchorScreensTest {
     }
 
     @Test fun tabletsShowDocumentsLikeThePc() {
-        rule.runOnUiThread { rule.activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE; widthDp = 1200 }
-        Thread.sleep(2500); showApp()
+        Emulator.shell("wm size 2560x1600"); Emulator.shell("wm density 320")     // a tablet of 1280 x 800
+        Emulator.shell("settings put system accelerometer_rotation 0")
+        Thread.sleep(3000); Emulator.clearErrorBoxes()
+        try {
+        showApp()
         tap("Apps"); waitFor("Doc Writer"); tap("Doc Writer"); waitFor("Physics report"); tap("Physics report")
         waitFor("Edit"); waitFor("Outline"); waitFor("Experiment 2"); Thread.sleep(1500); picture("86-tablet-document")
         rule.onNodeWithContentDescription("Zoom out").performClick(); waitFor("90%")
         tap("Edit"); Thread.sleep(1500); picture("87-tablet-edit"); tap("Done"); tap("Family"); waitFor("College")
-        rule.runOnUiThread { rule.activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
-        Thread.sleep(1500)
+        tapIcon("Back"); waitFor("New document"); tapIcon("Back"); tap("Dashboard"); waitFor("Add widgets"); picture("88-tablet-dashboard")
+        } finally { Emulator.shell("wm size reset"); Emulator.shell("wm density reset"); Thread.sleep(2500) }
     }
 
     @Test fun signInPage() {

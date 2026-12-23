@@ -1,5 +1,9 @@
 package com.anchor.app.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,16 +55,16 @@ internal fun AnchorPanel(
                 fitInsetsTypes = 0      // the dark layer also covers the status bar
             }
         }
-        val outside = remember { MutableInteractionSource() }
-        val inside = remember { MutableInteractionSource() }
+        // Taps are read directly: a clickable here would merge the whole panel into one item for screen readers.
+        val dismiss by rememberUpdatedState(onDismiss)
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = .38f))
-                .clickable(outside, indication = null, onClick = onDismiss)
+                .pointerInput(Unit) { detectTapGestures { dismiss() } }
                 .safeDrawingPadding().padding(20.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                Modifier.widthIn(max = 440.dp).fillMaxWidth().clickable(inside, indication = null) {},
+                Modifier.widthIn(max = 440.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
                 shape = RoundedCornerShape(20.dp), color = CardBg
             ) {
                 Column(Modifier.padding(22.dp)) {

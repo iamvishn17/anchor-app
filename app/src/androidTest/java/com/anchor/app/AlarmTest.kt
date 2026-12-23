@@ -1,7 +1,6 @@
 package com.anchor.app
 
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,7 +9,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.anchor.app.alarm.ActiveAlarm
 import com.anchor.app.alarm.AlarmActivity
 import com.anchor.app.alarm.AlarmEngine
@@ -19,7 +17,6 @@ import com.anchor.app.alarm.AlarmSpec
 import com.anchor.app.alarm.Phase
 import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.clearAccountData
-import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
@@ -52,13 +49,7 @@ class AlarmTest {
         AlarmSpec(id, "College", time.hour, time.minute, days, time.toLocalDate().toString(), true, AlarmEngine.deviceName(), "", "", 60, true)
     private fun until(what: String, done: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!done()) { assertTrue("Waited too long: $what", System.currentTimeMillis() < end); Thread.sleep(100) } }
     private fun wake(): JSONObject? = runBlocking { dao.records(AlarmRules.APP, "wake").firstOrNull()?.let { JSONObject(it.payloadJson) } }
-    private fun picture(name: String) {
-        Thread.sleep(900)
-        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val full = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
-        File(folder).mkdirs()
-        File(folder, "$name.jpg").outputStream().use { Bitmap.createScaledBitmap(full.copy(Bitmap.Config.ARGB_8888, false), 480, 480 * full.height / full.width, true).compress(Bitmap.CompressFormat.JPEG, 72, it) }
-    }
+    private fun picture(name: String) { Thread.sleep(900); com.anchor.app.testutil.Emulator.picture(name) }
 
     @Test fun theKeyEqualsTheOneOnThePc() {
         assertEquals("FBSTFE", AlarmRules.key(secret, "2026-12-24", id))
