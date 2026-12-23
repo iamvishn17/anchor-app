@@ -140,7 +140,7 @@ fun AncAppWorkspace(
         it.optString("id", "home") == activeScreenId.value
     } ?: definition.screens.first()
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onBack) { Text("Back") }
             Text(screen.optString("title", appId), style = MaterialTheme.typography.headlineSmall,
