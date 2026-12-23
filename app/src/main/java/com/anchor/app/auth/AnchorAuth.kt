@@ -74,6 +74,7 @@ class AnchorAuth(context: Context) {
     }
     fun username(): String? = secure.getString("email", null)
     fun accountId(): String? = secure.getString("account_id", null)
+    fun lastAccountId(): String? = prefs.getString("last_account_id", null)
     fun hasRefreshToken(): Boolean = secure.getString("refresh_token", null) != null
     fun isSignedIn(): Boolean = hasRefreshToken()
     fun consumeAccountChanged(): Boolean { val changed = accountChanged; accountChanged = false; return changed }
