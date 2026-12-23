@@ -41,6 +41,27 @@ jobs:
           path: app/schemas
           if-no-files-found: error
           retention-days: 30
+      - name: Decode persistent release keystore
+        if: ${{ secrets.ANCHOR_KEYSTORE_BASE64 != '' }}
+        run: echo "$ANCHOR_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/anchor-release.jks"
+        env:
+          ANCHOR_KEYSTORE_BASE64: ${{ secrets.ANCHOR_KEYSTORE_BASE64 }}
+      - name: Build signed release APK
+        if: ${{ secrets.ANCHOR_KEYSTORE_BASE64 != '' }}
+        run: gradle --no-daemon assembleRelease
+        env:
+          ANCHOR_KEYSTORE_PATH: ${{ runner.temp }}/anchor-release.jks
+          ANCHOR_KEYSTORE_PASSWORD: ${{ secrets.ANCHOR_KEYSTORE_PASSWORD }}
+          ANCHOR_KEY_ALIAS: ${{ secrets.ANCHOR_KEY_ALIAS }}
+          ANCHOR_KEY_PASSWORD: ${{ secrets.ANCHOR_KEY_PASSWORD }}
+      - name: Upload signed release APK
+        if: ${{ secrets.ANCHOR_KEYSTORE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ANCHOR-Android-1.0.2-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
