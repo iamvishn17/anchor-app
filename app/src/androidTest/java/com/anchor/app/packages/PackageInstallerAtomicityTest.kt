@@ -62,7 +62,45 @@ class PackageInstallerAtomicityTest {
         }
     }
 
-    private fun createPackage(directory: File, appId: String, version: String, corruptChecksum: Boolean): File {
+    @Test
+    fun traversalVersionsReservedIdsAndUnsafeIconsDoNotChangeAppFiles() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val registry = File(context.filesDir, "installed-apps.json")
+        val extensions = File(context.filesDir, "extensions")
+        val packages = File(context.filesDir, "packages")
+        val registryBefore = if (registry.isFile) registry.readBytes() else null
+        val extensionNamesBefore = extensions.listFiles()?.map { it.name }?.toSet().orEmpty()
+        val packageNamesBefore = packages.listFiles()?.map { it.name }?.toSet().orEmpty()
+        val malicious = listOf(
+            createPackage(context.cacheDir, "unsafe-version", "../..", false, archiveName = "unsafe-version-a.anc"),
+            createPackage(context.cacheDir, "unsafe-version", "1/2", false, archiveName = "unsafe-version-b.anc"),
+            createPackage(context.cacheDir, "anchor", "1.0.0", false, archiveName = "reserved-anchor.anc"),
+            createPackage(context.cacheDir, "unsafe-icon", "1.0.0", false,
+                iconPathOverride = "../../installed-apps.json", archiveName = "unsafe-icon.anc")
+        )
+        try {
+            malicious.forEach { archive ->
+                var refused = false
+                try {
+                    PackageInstaller(context).install(Uri.fromFile(archive))
+                } catch (_: IllegalArgumentException) {
+                    refused = true
+                }
+                assertTrue("Unsafe package ${archive.name} should be refused.", refused)
+            }
+            if (registryBefore == null) assertFalse(registry.exists())
+            else org.junit.Assert.assertArrayEquals(registryBefore, registry.readBytes())
+            assertEquals(extensionNamesBefore, extensions.listFiles()?.map { it.name }?.toSet().orEmpty())
+            assertEquals(packageNamesBefore, packages.listFiles()?.map { it.name }?.toSet().orEmpty())
+        } finally {
+            malicious.forEach { it.delete() }
+        }
+    }
+
+    private fun createPackage(
+        directory: File, appId: String, version: String, corruptChecksum: Boolean,
+        iconPathOverride: String? = null, archiveName: String? = null
+    ): File {
         val descriptor = JSONObject()
             .put("runtime", "anchor.compose-schema.v1")
             .put("schema", 2)
@@ -89,7 +127,8 @@ class PackageInstallerAtomicityTest {
                 .put("runtime", "anchor.compose-schema.v1")
                 .put("entry", "android/app.json")))
             .put("files", fileList)
-        val archive = File(directory, "$appId-$version.anc")
+        if (iconPathOverride != null) manifest.put("icon", iconPathOverride)
+        val archive = File(directory, archiveName ?: "$appId-$version.anc")
         ZipOutputStream(FileOutputStream(archive)).use { zip ->
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
