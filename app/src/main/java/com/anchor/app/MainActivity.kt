@@ -656,7 +656,7 @@ private fun PhoneFloatingControls(
 
 @Composable
 private fun PageFrame(tablet: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (tablet) 30.dp else 18.dp)
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = if (tablet) 30.dp else 18.dp)
         .padding(top = if (tablet) 28.dp else 12.dp, bottom = if (tablet) 28.dp else 112.dp), content = content)
 }
 
