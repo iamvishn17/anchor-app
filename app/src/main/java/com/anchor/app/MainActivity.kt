@@ -449,13 +449,23 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                     )
                     activeApp != null -> {
                         val runtimeApp = apps.firstOrNull { it.id == activeApp }
-                        if (runtimeApp != null && runtimeApp.androidSupport) {
-                            AncAppWorkspace(context, runtimeApp.id, runtimeApp.version, syncDao) { selectedApp = null }
-                        } else {
-                            Column(Modifier.fillMaxSize().padding(24.dp)) {
-                                TextButton(onClick = { selectedApp = null }) { Text("Back") }
-                                Text(runtimeApp?.name ?: "Application unavailable", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                Text("This application does not provide a supported Android implementation.", color = Muted)
+                        when {
+                            runtimeApp == null -> {
+                                Column(Modifier.fillMaxSize().padding(24.dp)) {
+                                    TextButton(onClick = { selectedApp = null }) { Text("Back") }
+                                    Text("Application unavailable", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            runtimeApp.androidSupport && com.anchor.app.runtime.AncDefinitionLoader.canOpen(context, runtimeApp.id, runtimeApp.version) ->
+                                AncAppWorkspace(context, runtimeApp.id, runtimeApp.version, syncDao) { selectedApp = null }
+                            runtimeApp.androidSupport ->
+                                UnsupportedAppScreen(runtimeApp, tablet) { selectedApp = null }
+                            else -> {
+                                Column(Modifier.fillMaxSize().padding(24.dp)) {
+                                    TextButton(onClick = { selectedApp = null }) { Text("Back") }
+                                    Text(runtimeApp.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    Text("This app runs on Windows.", color = Muted)
+                                }
                             }
                         }
                     }
@@ -464,11 +474,8 @@ private fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> U
                         apps, tablet, context,
                         onInstall = { picker.launch(arrayOf("*/*")) },
                         onOpen = { app ->
-                            val canOpen = NativeAppRegistry.isNativeApp(app.id) || (app.androidSupport &&
-                                com.anchor.app.runtime.AncDefinitionLoader.canOpen(context, app.id, app.version))
-                            if (canOpen) selectedApp = app.id
-                            else notice = if (app.androidSupport) "This app needs a newer version of ANCHOR."
-                                else "This app runs on Windows."
+                            if (NativeAppRegistry.isNativeApp(app.id) || app.androidSupport) selectedApp = app.id
+                            else notice = "This app runs on Windows."
                         },
                         onRemove = { app ->
                             removeApp(context, app.id)
