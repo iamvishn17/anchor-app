@@ -103,7 +103,12 @@ interface AnchorDao {
     @Transaction
     suspend fun retryFailedOperation(opId: String) {
         val operation = outboxOperation(opId) ?: return
-        updateOutbox(opId, "queued", 0, 0, null)
+        if (hasOtherActiveOperation(opId, operation.appId, operation.recordType, operation.recordId)) {
+            // A newer edit is already queued or sending; it supersedes this rejected operation.
+            deleteOutbox(opId)
+        } else {
+            updateOutbox(opId, "queued", 0, 0, null)
+        }
         markPending(operation.appId, operation.recordType, operation.recordId)
     }
 
