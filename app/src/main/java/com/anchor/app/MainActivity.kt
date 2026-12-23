@@ -118,8 +118,11 @@ class MainActivity : ComponentActivity() {
                     surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
                 )
             ) {
-                val auth = remember { AnchorAuth(this@MainActivity) }
+                val auth = remember { AnchorAuth.get(this@MainActivity) }
                 var signedIn by remember { mutableStateOf(auth.isSignedIn()) }
+                LaunchedEffect(auth) {
+                    auth.accountState.collect { account -> signedIn = account != null }
+                }
                 LaunchedEffect(signedIn) {
                     if (signedIn) {
                         AnchorSyncScheduler.schedule(this@MainActivity)
