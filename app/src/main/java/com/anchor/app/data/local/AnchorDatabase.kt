@@ -89,8 +89,18 @@ interface AnchorDao {
     @Query("SELECT app_id, record_type, id, updated_at, version, server_seq FROM records WHERE deleted=0 AND record_type IN (:types)")
     fun observeStamps(types: List<String>): Flow<List<RecordStamp>>
 
-    @Query("SELECT * FROM records WHERE app_id='task-tracker' AND record_type='task' AND deleted=0 ORDER BY updated_at DESC")
-    suspend fun allTasks(): List<RecordEntity>
+    /** Records of several kinds, each written as "app/type". */
+    @Query("SELECT * FROM records WHERE deleted=0 AND app_id || '/' || record_type IN (:kinds)")
+    fun observeRecordsOf(kinds: List<String>): Flow<List<RecordEntity>>
+
+    @Query("SELECT * FROM records WHERE deleted=0 AND app_id || '/' || record_type IN (:kinds)")
+    suspend fun recordsOf(kinds: List<String>): List<RecordEntity>
+
+    @Query("SELECT id FROM records WHERE deleted=1 AND app_id=:appId AND record_type=:type")
+    suspend fun deletedIds(appId: String, type: String): List<String>
+
+    @Query("SELECT app_id, record_type, id, updated_at, version, server_seq FROM records WHERE deleted=0 AND app_id=:appId")
+    suspend fun stampsOf(appId: String): List<RecordStamp>
 
     @Query("SELECT * FROM records WHERE app_id=:appId AND record_type=:type AND id=:id LIMIT 1")
     suspend fun record(appId: String, type: String, id: String): RecordEntity?
@@ -266,6 +276,10 @@ interface AnchorDao {
 
     @Query("DELETE FROM sync_state")
     suspend fun clearSyncState()
+
+    /** Several changes that belong together: all of them are saved, or none. */
+    @Transaction
+    suspend fun saveLocalChanges(records: List<RecordEntity>) { records.forEach { saveLocalChange(it, if (it.deleted) "delete" else "upsert") } }
 
     @Transaction
     suspend fun saveLocalChange(record: RecordEntity, action: String) {

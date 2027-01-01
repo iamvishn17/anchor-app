@@ -70,7 +70,7 @@ internal fun AnchorCalendar(selected: LocalDate?, onSelect: (LocalDate) -> Unit,
                                     .semantics { contentDescription = day.format(longDate) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(day.dayOfMonth.toString(), color = if (chosen) Color.White else Ink, fontSize = 14.sp,
+                                Text(day.dayOfMonth.toString(), color = if (chosen) OnInk else Ink, fontSize = 14.sp,
                                     maxLines = 1, softWrap = false)
                             }
                         }

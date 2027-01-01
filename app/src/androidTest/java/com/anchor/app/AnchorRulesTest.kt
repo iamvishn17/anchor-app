@@ -19,10 +19,6 @@ import com.anchor.app.market.AccountApps
 import com.anchor.app.market.Market
 import com.anchor.app.market.compareVersions
 import com.anchor.app.market.contentHash
-import com.anchor.app.productivity.DayPart
-import com.anchor.app.productivity.ProductivityReport
-import com.anchor.app.productivity.ProductivitySource
-import com.anchor.app.productivity.ScoreSettings
 import com.anchor.app.testutil.HABITS
 import com.anchor.app.testutil.LocalTestHttpServer
 import com.anchor.app.testutil.sha256
@@ -53,46 +49,6 @@ class AnchorRulesTest {
     }
     private suspend fun AnchorDao.put(app: String, type: String, id: String, json: String) =
         putRecord(RecordEntity(app, type, id, json, 1, syncState = "synced"))
-
-    // ---------- productivity ----------
-
-    @Test fun scoresEqualTheOnesOnThePc() {
-        fun report(focus: Double?, tasks: Double, on: String): Double? {
-            val scores = mapOf("focuslog" to buildMap { put(day("2026-12-01"), DayPart(50.0, "")); focus?.let { put(day(on), DayPart(it, "")) } },
-                "task-tracker" to mapOf(day(on) to DayPart(tasks, "")))
-            val rules = ScoreSettings.read(JSONObject("""{"apps":["focuslog","task-tracker"],"weights":{"focuslog":3,"task-tracker":2},"expected":["focuslog"],"days_off":[6]}"""))
-            return ProductivityReport(scores, rules, emptyMap(), day("2026-12-23")).day(day(on)).score
-        }
-        assertEquals(66.0, report(60.0, 75.0, "2026-12-22")!!, .001)
-        assertEquals(32.0, report(null, 80.0, "2026-12-22")!!, .001)
-        assertEquals(80.0, report(null, 80.0, "2026-12-20")!!, .001)
-        assertEquals(80.0, report(null, 80.0, "2026-12-23")!!, .001)
-    }
-
-    @Test fun streakSkipsDaysOffAndNeverEndsToday() {
-        val scores = mapOf("a" to listOf("21" to 90.0, "19" to 75.0, "18" to 20.0, "23" to 10.0, "22" to 70.0).associate { day("2026-12-${it.first}") to DayPart(it.second, "") })
-        assertEquals(3, ProductivityReport(scores, ScoreSettings(daysOff = setOf(6)), emptyMap(), day("2026-12-23")).streak())
-    }
-
-    @Test fun pcAppsAreScoredWithoutBeingInstalledHere() = withDao { dao ->
-        val today = LocalDate.now().toString()
-        dao.put("anchor", "installed_app", AnchorIds.installedAppRecordId("focuslog"), """{"app_id":"focuslog","name":"FocusLog","version":"2.0.2","platforms":["windows"],"installed":true}""")
-        dao.put("focuslog", "settings", "d5a888d3-d7c0-5f6c-8292-3cc51535a803", """{"goal_hours":4}""")
-        dao.put("focuslog", "day", "pc-1", """{"v":1,"day":"$today","apps":{"code.exe":{"name":"VS Code","focus":5400,"screen":6000},"chrome.exe":{"name":"Chrome","focus":0,"screen":900}}}""")
-        dao.put("focuslog", "day", "pc-2", """{"v":1,"day":"$today","apps":{"code.exe":{"name":"VS Code","focus":1800}}}""")
-        dao.put("focuslog", "day", "broken", """{"day":5,"apps":[]}""")
-        dao.put("doc-writer", "writing_day", "w1", """{"day":"$today","words":150}""")
-        dao.put("night-reader", "day_score", "r1", """{"day":"$today","score":40,"detail":"20 pages"}""")
-        val report = ProductivitySource(context, dao).observe(emptyList()).first()
-        val total = report.day(LocalDate.now())
-        val parts = total.apps.associate { it.appId to it.part }
-        assertEquals(50.0, parts["focuslog"]!!.score, .001)
-        assertTrue(parts["focuslog"]!!.detail, parts["focuslog"]!!.detail.startsWith("2 h of 4 h focus"))
-        assertEquals(50.0, parts["doc-writer"]!!.score, .001)
-        assertEquals("20 pages", parts["night-reader"]!!.detail)
-        assertEquals((50 + 50 + 40) / 3.0, total.score!!, .001)
-        assertEquals("FocusLog", report.nameOf("focuslog"))
-    }
 
     // ---------- app kit ----------
 

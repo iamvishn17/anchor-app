@@ -48,6 +48,7 @@ class AlarmActivity : ComponentActivity() {
         else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         val engine = AlarmEngine.get(this)
         setContent {
+            com.anchor.app.ui.components.AnchorTheme.Apply(this)
             val alarm by engine.active.collectAsState()
             var done by remember { mutableStateOf(false) }
             val running = alarm
@@ -94,7 +95,7 @@ internal fun RingingScreen(running: ActiveAlarm, testKey: String?, onSnooze: () 
         Text(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), color = Ink, fontSize = 76.sp, fontWeight = FontWeight.Bold)
         Text(running.alarm.name.ifBlank { "Wake up" }, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         val left = ((running.until - now) / 1000).coerceIn(0, AlarmRules.SNOOZE / 1000)
-        Text(if (ringing) "Alarm for ${running.alarm.clock}" else "Rings again in %d:%02d".format(left / 60, left % 60), color = if (ringing) Muted else Accent, fontSize = 16.sp)
+        Text(if (ringing) "Alarm for ${running.alarm.clock}" else "Rings again in %d:%02d".format(left / 60, left % 60), color = if (ringing) Muted else AccentText, fontSize = 16.sp)
         Spacer(Modifier.height(28.dp))
         if (ringing) AnchorButton("Snooze 15 minutes", onSnooze, Modifier.widthIn(max = 420.dp).fillMaxWidth().height(64.dp))
         Spacer(Modifier.height(20.dp))

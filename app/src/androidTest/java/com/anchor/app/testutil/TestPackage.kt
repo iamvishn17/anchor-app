@@ -44,3 +44,14 @@ internal val HABITS = JSONObject("""{"kit":1,"schema":1,
       {"type":"list","label":"Workouts","record":"workout","sort":"-day","subtitle":"{kind} · {minutes} min · {day}"}]}],
   "widgets":[{"id":"today","surface":"services","title":"Habits today","blocks":[{"type":"checklist","items":"habit","log":"check"}]}],
   "score":{"type":"checklist","items":"habit","log":"check"}}""")
+
+internal val ATTACK = JSONObject("""{"kit":1,"schema":1,"records":{"power":{"label":"Power","fields":[{"id":"name","type":"text"}]},
+  "task":{"label":"Task","title":"{name}","fields":[{"id":"name","label":"Task","type":"text","required":true},{"id":"power","label":"Power","type":"ref","of":"power","required":true},{"id":"weekdays","label":"Days","type":"weekdays"}]},"check":{"label":"Tick","fields":[]}},
+  "screens":[{"id":"today","title":"Today","blocks":[{"type":"checklist","items":"task","log":"check"}]},{"id":"week","title":"Week","blocks":[{"type":"add","record":"task","label":"Add a task"},{"type":"list","label":"Tasks","record":"task","sort":"name"}]}],
+  "widgets":[{"id":"today","surface":"services","title":"Today's tasks","blocks":[{"type":"checklist","items":"task","log":"check"}]}],"score":{"type":"checklist","items":"task","log":"check"}}""")
+
+internal val GRID = JSONObject("""{"kit":1,"schema":1,"records":{"area":{"label":"Area","fields":[{"id":"name","type":"text"}]},
+  "routine":{"label":"Repeating box","title":"{name}","fields":[{"id":"name","label":"What will you do?","type":"text"},{"id":"area","label":"Area","type":"ref","of":"area"},{"id":"weekdays","label":"Days","type":"weekdays"}]},
+  "step":{"label":"One-time box","title":"{name}","fields":[{"id":"name","label":"What will you do?","type":"text"}]},"check":{"label":"Tick","fields":[]}},
+  "screens":[{"id":"today","title":"Today","blocks":[{"type":"checklist","items":"routine","log":"check"}]},{"id":"boxes","title":"Boxes","blocks":[{"type":"list","label":"Repeating","record":"routine","sort":"name"}]}],
+  "score":{"type":"checklist","items":"routine","log":"check"}}""")

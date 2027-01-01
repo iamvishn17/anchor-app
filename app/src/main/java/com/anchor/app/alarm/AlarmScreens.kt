@@ -155,7 +155,7 @@ private fun AlarmPage(host: AppHost) {
         val list = alarms ?: return@PageFrame
         running?.let { active ->
             AnchorCard {
-                Text(if (active.phase == Phase.RINGING) "Ringing now" else "Snoozed", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(if (active.phase == Phase.RINGING) "Ringing now" else "Snoozed", color = AccentText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text("Type today's key from your PC to stop it.", color = Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(10.dp))
                 AnchorButton("Type the key", { context.startActivity(AlarmActivity.intent(context)) })
@@ -214,7 +214,7 @@ private fun AlarmPage(host: AppHost) {
 internal fun AnchorSwitch(on: Boolean, label: String, onChange: (Boolean) -> Unit) {
     Box(Modifier.width(52.dp).height(44.dp).toggleable(on, role = Role.Switch, onValueChange = onChange).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Box(Modifier.width(50.dp).height(30.dp).clip(CircleShape).background(if (on) Accent else BarFilled).padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-            Box(Modifier.size(24.dp).clip(CircleShape).background(CardBg)) }
+            Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White)) }
     }
 }
 
@@ -249,7 +249,7 @@ private fun AlarmForm(alarm: AlarmSpec, isNew: Boolean, engine: AlarmEngine, onD
                 val on = index in draft.weekdays
                 Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Ink else Track)
                     .toggleable(on, role = Role.Checkbox) { draft = draft.copy(weekdays = if (on) draft.weekdays - index else draft.weekdays + index) }, contentAlignment = Alignment.Center) {
-                    Text(day, color = if (on) Color.White else Muted, fontSize = narrowText(13), fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                    Text(day, color = if (on) OnInk else Muted, fontSize = narrowText(13), fontWeight = FontWeight.SemiBold, maxLines = 1) }
             }
         }
         Text(if (draft.weekdays.isEmpty()) "Rings once." else "Repeats on these days.", Modifier.padding(top = 6.dp), color = Muted, fontSize = 13.sp)
@@ -277,7 +277,7 @@ private fun AlarmForm(alarm: AlarmSpec, isNew: Boolean, engine: AlarmEngine, onD
 /** Numbers that turn like a wheel. The one in the middle is chosen. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NumberWheel(count: Int, value: Int, label: String, onChange: (Int) -> Unit) {
+internal fun NumberWheel(count: Int, value: Int, label: String, onChange: (Int) -> Unit) {
     val list = rememberLazyListState(value)
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(onChange)

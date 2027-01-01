@@ -66,7 +66,9 @@ import com.anchor.app.data.sync.AnchorSyncScheduler
 import com.anchor.app.market.AccountApp
 import com.anchor.app.market.AccountApps
 import com.anchor.app.market.Market
-import com.anchor.app.productivity.ProductivitySource
+import com.anchor.app.balance.BalanceScreen
+import com.anchor.app.balance.BalanceTile
+import com.anchor.app.hub.Hub
 import com.anchor.app.ui.components.*
 import java.time.Instant
 import java.time.LocalDate
@@ -80,7 +82,7 @@ import kotlinx.coroutines.withContext
 internal enum class Section(val label: String) { APPS("Apps"), DASHBOARD("Dashboard"), SERVICES("Services") }
 internal enum class SyncState { Connected, Syncing, Offline, Refused }
 
-private const val PRODUCTIVITY = "__productivity__"
+private const val BALANCE = "__balance__"
 private const val SETTINGS = "__settings__"
 private const val MARKET = "__market__"
 
@@ -106,6 +108,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
     var unsentAtSignOut by remember { mutableStateOf<Int?>(null) }
     var signingOut by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var undo by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     var apps by remember { mutableStateOf(loadApps(context)) }
@@ -114,7 +117,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
     val accountApps by remember { AccountApps.observe(dao) }.collectAsState(initial = emptyList())
     val catalog = remember(apps) { apps.associate { it.id to AppCatalog.find(context, it) } }
     LaunchedEffect(apps) { withContext(Dispatchers.IO) { AppCatalog.refreshAll(context.applicationContext, dao) } }
-    val report by remember(apps) { ProductivitySource(context.applicationContext, dao).observe(apps) }.collectAsState(initial = null)
+    val hub = remember(apps) { Hub(context.applicationContext, dao, apps, scope) }
     val market = remember { Market(context.applicationContext, auth) }
     var installing by remember { mutableStateOf<String?>(null) }
     var offered by remember { mutableStateOf<AccountApp?>(null) }
@@ -179,7 +182,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
     }
 
     fun open(page: String, request: String? = null) { openRequest = request; openPage = page }
-    val host = AppHost(taskDb, dao, taskVersion, false, ::changed, ::open) { notice = it }
+    val host = AppHost(dao, hub, taskVersion, false, scope, ::changed, ::open) { text, back -> notice = text; undo = back?.let { text to it } }
     /** A download goes on when the person opens another page. */
     fun fetch(name: String, id: String, register: Boolean, work: suspend () -> Unit) {
         if (installing != null) { notice = "One app at a time, please."; return }
@@ -203,7 +206,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
 
     val pageTitle = when (val page = openPage) {
         null -> null
-        PRODUCTIVITY -> "Productivity"
+        BALANCE -> "Balance"
         SETTINGS -> "Settings"
         MARKET -> "App Market"
         else -> apps.firstOrNull { it.id == page }?.name ?: "App"
@@ -224,7 +227,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
                 }, label = "page"
             ) { (activeSection, page) ->
                 when {
-                    page == PRODUCTIVITY -> ProductivityScreen(taskDb, report, tablet, ::changed)
+                    page == BALANCE -> BalanceScreen(hub.balance.collectAsState().value, tablet)
                     page == MARKET -> MarketScreen(market, apps, online, installing, tablet, onOpen = { open(it) },
                         onInstall = { app -> fetch(app.name, app.id, true) { market.install(app) } }, notice = { notice = it })
                     page == SETTINGS -> SettingsScreen(taskDb, auth, profileName, email, tablet,
@@ -253,7 +256,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
                         val gap = if (tablet) 18 else 12
                         WidgetArea(if (activeSection == Section.DASHBOARD) "dashboard" else "services", taskDb, apps, catalog, host.on(tablet),
                             columns = if (tablet) 4 else 2, gap = gap,
-                            first = if (activeSection == Section.DASHBOARD) productivityTiles(report) { open(PRODUCTIVITY) } else emptyList())
+                            top = { if (activeSection == Section.DASHBOARD) BalanceTile(hub.balance.collectAsState().value, tablet) { open(BALANCE) } })
                     }
                 }
             }
@@ -262,7 +265,7 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 420.dp))
 
         AnimatedVisibility(showDrawer, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .38f))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (AnchorTheme.dark) .6f else .38f))
                 .clickable(remember { MutableInteractionSource() }, indication = null) { showDrawer = false })
         }
         AnimatedVisibility(showDrawer, Modifier.align(Alignment.CenterEnd),
@@ -274,8 +277,9 @@ internal fun AnchorApp(taskDb: TaskDatabase, auth: AnchorAuth, onSignOut: () -> 
         BackHandler(enabled = showDrawer) { showDrawer = false }
 
         notice?.let { message ->
-            LaunchedEffect(message) { delay(3200); notice = null }
-            AnchorNotice(message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            val back = undo?.takeIf { it.first == message }?.second
+            LaunchedEffect(message, back) { delay(if (back != null) 7000 else 3200); notice = null; undo = null }
+            AnchorNotice(message, action = if (back != null) "Undo" else null, onAction = { notice = null; undo = null; back?.invoke() }, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = if (tablet || openPage != null) 20.dp else 88.dp))
         }
     }
@@ -372,7 +376,7 @@ private fun SectionTabs(section: Section, onSelect: (Section) -> Unit, modifier:
                     val active = item == section
                     Box(Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(50)).selectable(active, role = Role.Tab) { onSelect(item) },
                         contentAlignment = Alignment.Center) {
-                        Text(item.label, color = if (active) Color.White else Muted, fontSize = narrowText(13), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(item.label, color = if (active) OnInk else Muted, fontSize = narrowText(13), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
                     }
                 }
@@ -385,7 +389,7 @@ private fun SectionTabs(section: Section, onSelect: (Section) -> Unit, modifier:
 private fun AccountDrawer(name: String, email: String, untrusted: Boolean, onUntrusted: (Boolean) -> Unit, onSettings: () -> Unit, onSignOut: () -> Unit) {
     Surface(Modifier.fillMaxHeight().widthIn(max = 300.dp).fillMaxWidth(.82f)
         .clickable(remember { MutableInteractionSource() }, indication = null) {},
-        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp), color = CardBg) {
+        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp), color = Raised) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 22.dp)) {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Box(Modifier.size(56.dp).clip(CircleShape).background(AccentTint), contentAlignment = Alignment.Center) {

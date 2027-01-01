@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -122,7 +123,7 @@ internal class DocSession(private val context: Context, private val store: DocSt
             allowFileAccess = false; allowContentAccess = false; setSupportMultipleWindows(false)
             setGeolocationEnabled(false); cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         }
-        setBackgroundColor(0xFFE4E7EB.toInt())
+        setBackgroundColor(Desk.toArgb())
         addJavascriptInterface(Bridge(), "Host")
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
@@ -177,7 +178,7 @@ internal class DocSession(private val context: Context, private val store: DocSt
 
     private fun show(html: String) {
         pageLoaded = false; ready = false
-        pending = "DW.load(" + JSONObject().put("html", html).put("setup", setup.forEditor()).put("styles", store.styles)
+        pending = "document.documentElement.style.setProperty('--desk','#%06X');".format(Desk.toArgb() and 0xFFFFFF) + "DW.load(" + JSONObject().put("html", html).put("setup", setup.forEditor()).put("styles", store.styles)
             .put("view", if (textView) "text" else "page").put("edit", editing).put("wide", wide).put("zoom", zoom / 100.0) + ")"
         web.loadUrl(ORIGIN + "editor.html?view=" + if (textView) "text" else "page")
     }
@@ -383,7 +384,7 @@ internal fun DocEditorScreen(host: AppHost, store: DocStore, request: String, on
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { val room = maxWidth; Row(Modifier.fillMaxSize()) {
         val side = room >= 900.dp && showSide
         if (side) DocSide(session, families, remember { store.observeDocuments() }, id) { other -> savingScope.launch { session.save(); if (session.conflict == null) onOpen("open:$other") } }
-        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFE4E7EB))) {
+        Box(Modifier.weight(1f).fillMaxHeight().background(Desk)) {
             if (problem == null) AndroidView({ session.web }, Modifier.fillMaxSize())
             if (problem != null || !session.ready || working) Box(Modifier.fillMaxSize().background(CanvasBg.copy(alpha = if (working) .8f else 1f)), contentAlignment = Alignment.Center) {
                 Text(problem ?: if (working) "Making the PDF…" else "Opening…", Modifier.padding(30.dp), color = Muted, fontSize = 15.sp) }

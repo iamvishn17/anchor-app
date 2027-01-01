@@ -16,8 +16,17 @@ import com.anchor.app.data.local.AnchorDao
 import com.anchor.app.docs.DocWriterApp
 import com.anchor.app.kit.KitApp
 import com.anchor.app.kit.KitDefinition
-import com.anchor.app.productivity.ScoreRule
-import com.anchor.app.productivity.TaskScore
+import com.anchor.app.grid.GridApp
+import com.anchor.app.hub.Hub
+import com.anchor.app.hub.write
+import com.anchor.app.power.AttackApp
+import com.anchor.app.rules.Act
+import com.anchor.app.rules.Attack
+import com.anchor.app.rules.Grid
+import com.anchor.app.tasks.TasksScreen
+import com.anchor.app.tasks.colorOf
+import com.anchor.app.tasks.toggle
+import kotlinx.coroutines.CoroutineScope
 import com.anchor.app.runtime.AncAppWorkspace
 import com.anchor.app.runtime.AncDefinitionLoader
 import com.anchor.app.runtime.AncPackageWidget
@@ -28,24 +37,37 @@ internal data class NativeWidgetSpec(val id: String, val surface: String, val ti
 
 /** What ANCHOR gives an app. */
 internal class AppHost(
-    val taskDb: TaskDatabase, val dao: AnchorDao, val revision: Int, val tablet: Boolean,
+    val dao: AnchorDao, val hub: Hub, val revision: Int, val tablet: Boolean,
+    /** Goes on when the person opens another page. */
+    val scope: CoroutineScope,
     /** Call after every change, so that it is synced. */
     val changed: () -> Unit,
     /** Opens an app. The request is a text only that app understands, such as "open:<id>". */
     val open: (String, String?) -> Unit,
-    val notice: (String) -> Unit
+    /** Shows a short message, with Undo when there is something to take back. */
+    val say: (String, (() -> Unit)?) -> Unit
 ) {
-    fun on(tablet: Boolean) = AppHost(taskDb, dao, revision, tablet, changed, open, notice)
+    fun on(tablet: Boolean) = AppHost(dao, hub, revision, tablet, scope, changed, open, say)
+    fun notice(text: String) = say(text, null)
+
+    /** Saves what the person did. With a message, it can be taken back for some seconds. */
+    fun act(act: Act, message: String? = null) {
+        if (act.changes.isEmpty()) return
+        scope.launch {
+            dao.write(act.changes)
+            changed()
+            if (message != null) say(message, if (act.undo.isEmpty()) null else ({ scope.launch { dao.write(act.undo); changed() } }))
+        }
+    }
 }
 
 /**
- * One app: its screen, its widgets and its score. The shell, the widget pages and the productivity pages know
+ * One app: its screen and its widgets. The shell and the widget pages know
  * apps only through this, so adding one never changes them.
  */
 internal interface NativeApp {
     val id: String
     val widgets: List<NativeWidgetSpec>
-    val score: ScoreRule? get() = null
     @Composable fun Screen(host: AppHost, request: String?)
     @Composable fun Widget(id: String, host: AppHost) {}
     /** Called after every sync and every change of the installed apps, for apps that work while ANCHOR is closed. */
@@ -64,47 +86,43 @@ internal object AppCatalog {
     fun find(context: Context, app: InstalledApp): NativeApp? {
         builtIn[app.id]?.let { return it }
         if (!app.androidSupport) return null
-        KitDefinition.load(context, app)?.let { return KitApp(it) }
+        KitDefinition.load(context, app)?.let(::KitApp)?.let { kit -> return when (app.id) { Attack.APP -> AttackApp(kit); Grid.APP -> GridApp(kit); else -> kit } }
         return if (AncDefinitionLoader.canOpen(context, app.id, app.version)) SchemaApp(context, app) else null
     }
 }
 
 private object TaskTrackerApp : NativeApp {
     override val id = "task-tracker"
-    override val score = TaskScore
     override val widgets = listOf(
-        NativeWidgetSpec("today", "dashboard", "Tasks today", "Tasks due today and completed this week."),
-        NativeWidgetSpec("open-tasks", "services", "Open tasks", "Your unfinished tasks. Tap one to finish it.")
+        NativeWidgetSpec("today", "dashboard", "Tasks today", "How much of today's list is done."),
+        NativeWidgetSpec("open-tasks", "services", "Open tasks", "Today's list, habits first. Tap a line to finish it.")
     )
 
     @Composable
-    override fun Screen(host: AppHost, request: String?) = TasksScreen(host.taskDb, host.revision, host.tablet, host.changed)
+    override fun Screen(host: AppHost, request: String?) = TasksScreen(host)
 
     @Composable
     override fun Widget(id: String, host: AppHost) {
-        val tasks by remember { host.taskDb.observeAll() }.collectAsState(initial = null)
-        val list = tasks ?: return
+        val model = host.hub.tasks.collectAsState().value ?: return
+        val entries = remember(model) { model.entries(model.today) }
         if (id == "today") {
-            val today = TaskRules.today()
-            @Composable fun line(label: String, value: Int) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), color = Muted, fontSize = 13.sp)
-                    Text(value.toString(), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            val done = entries.count { it.done }
+            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                RingOf(if (entries.isEmpty()) 0f else done.toFloat() / entries.size, 104.dp, width = 11.dp) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$done", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Text("of ${entries.size}", color = Muted, fontSize = narrowText(12), maxLines = 1)
+                    }
                 }
             }
-            line("Open today", TaskRules.openToday(list).size)
-            line("Done today", TaskRules.completed(list, today).size)
-            line("This week", TaskRules.weekDays(TaskRules.weekStart()).sumOf { TaskRules.completed(list, it.toString()).size })
             return
         }
-        val scope = rememberCoroutineScope()
-        val open = TaskRules.openTasks(list)
-        if (open.isEmpty()) Text("All done. No open tasks.", color = Muted, fontSize = 13.sp)
-        open.take(30).forEach { task ->
-            fun finish() { scope.launch { host.taskDb.complete(task.id); host.changed() } }
-            Row(Modifier.fillMaxWidth().clickable { finish() }, verticalAlignment = Alignment.CenterVertically) {
-                AnchorCheckBox(false, { finish() }, "Finish ${task.title}", Modifier.offset(x = (-9).dp))
-                Text(task.title, Modifier.weight(1f).offset(x = (-6).dp), color = Ink, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val open = entries.filter { !it.done }
+        if (open.isEmpty()) Text(if (entries.isEmpty()) "Nothing on your list today." else "All done for today.", color = Muted, fontSize = 13.sp)
+        open.take(30).forEach { entry ->
+            Row(Modifier.fillMaxWidth().clickable { host.toggle(model, entry) }, verticalAlignment = Alignment.CenterVertically) {
+                RoundTick(false, colorOf(entry), "Finish ${entry.title}", Modifier.offset(x = (-10).dp)) { host.toggle(model, entry) }
+                Text(entry.title, Modifier.weight(1f).offset(x = (-8).dp), color = Ink, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -66,7 +66,7 @@ private data class PlacedWidget(val app: InstalledApp, val native: NativeApp, va
 @Composable
 internal fun WidgetArea(
     surface: String, db: TaskDatabase, apps: List<InstalledApp>, catalog: Map<String, NativeApp?>, host: AppHost, columns: Int, gap: Int,
-    first: List<@Composable (Modifier) -> Unit> = emptyList()
+    top: @Composable () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val available = remember(apps, catalog, surface) {
@@ -79,7 +79,6 @@ internal fun WidgetArea(
         scope.launch { db.changeWidgetPlacement(surface, item.app.id, item.spec.id, add); host.changed() }
     }
     val cells = buildList<@Composable (Modifier) -> Unit> {
-        addAll(first)
         if (stored != null) {
             placed.forEach { item ->
                 add { modifier ->
@@ -94,6 +93,7 @@ internal fun WidgetArea(
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(gap.dp)) {
+        top()
         cells.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
                 row.forEach { cell -> cell(Modifier.weight(1f)) }

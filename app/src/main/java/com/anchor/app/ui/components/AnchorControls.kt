@@ -60,18 +60,19 @@ internal fun AnchorButton(
         ButtonKind.Danger -> Red
     }
     val ink = when (kind) {
-        ButtonKind.Primary, ButtonKind.Danger -> Color.White
+        ButtonKind.Primary -> OnInk
+        ButtonKind.Danger -> OnColor
         else -> Ink
     }
     Surface(
         onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp),
         shape = RoundedCornerShape(50),
-        color = if (enabled || kind == ButtonKind.Quiet || kind == ButtonKind.Secondary) fill else BarFilled,
+        color = if (enabled || kind == ButtonKind.Quiet || kind == ButtonKind.Secondary) fill else Track,
         border = if (kind == ButtonKind.Secondary) BorderStroke(1.dp, Line) else null
     ) {
         Box(Modifier.padding(horizontal = if (kind == ButtonKind.Quiet) 14.dp else 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center) {
-            Text(text, color = if (enabled) ink else if (kind == ButtonKind.Primary) Color.White else Muted,
+            Text(text, color = if (enabled) ink else Muted,
                 fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         }
     }
@@ -144,7 +145,7 @@ internal fun AnchorCheckBox(
             Modifier.size(21.dp).clip(RoundedCornerShape(7.dp)).background(if (checked) Accent else CardBg)
                 .border(1.5.dp, if (checked) Accent else BarFilled, RoundedCornerShape(7.dp)),
             contentAlignment = Alignment.Center
-        ) { if (checked) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
+        ) { if (checked) Icon(Icons.Rounded.Check, null, tint = OnColor, modifier = Modifier.size(15.dp)) }
     }
 }
 
@@ -157,7 +158,7 @@ internal fun <T> AnchorSegments(
             val active = value == selected
             Box(
                 Modifier.weight(1f).fillMaxHeight().heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
-                    .background(if (active) CardBg else Color.Transparent)
+                    .background(if (active) Raised else Color.Transparent)
                     .selectable(active, role = Role.Tab) { onSelect(value) }
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
@@ -169,14 +170,21 @@ internal fun <T> AnchorSegments(
     }
 }
 
-/** One short message at the bottom of the screen. */
+/** One short message at the bottom of the screen, with one thing to press when it can be taken back. */
 @Composable
-internal fun AnchorNotice(message: String, modifier: Modifier = Modifier) {
+internal fun AnchorNotice(message: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
     Surface(modifier.widthIn(max = 440.dp), shape = RoundedCornerShape(24.dp), color = Ink, shadowElevation = 8.dp) {
-        Text(message, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(message, color = OnInk, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(start = 20.dp, end = if (action == null) 20.dp else 4.dp, top = 13.dp, bottom = 13.dp))
+            if (action != null) Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onAction).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Text(action, color = pickNotice(), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        }
     }
 }
+
+/** Orange on a dark notice, and the darker orange on the white one of the dark theme. */
+private fun pickNotice() = if (AnchorTheme.dark) Color(0xFFB8430F) else Color(0xFFFF9466)
 
 @Composable
 internal fun AnchorCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {

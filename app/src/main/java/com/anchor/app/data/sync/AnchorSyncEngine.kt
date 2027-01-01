@@ -33,6 +33,8 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
         publishPendingPackages()
         push()
         pull(state)
+        // Only now, with everything the other devices did: tasks that ran out leave the list.
+        runCatching { if (com.anchor.app.hub.TaskKeeper.afterPull(context.applicationContext, dao, account)) push() }
         // Neither of these may make a sync fail.
         runCatching { com.anchor.app.market.AccountApps.removeUninstalled(context.applicationContext, dao) }
         runCatching { com.anchor.app.AppCatalog.refreshAll(context.applicationContext, dao) }
@@ -142,7 +144,9 @@ class AnchorSyncEngine(private val context: Context, private val auth: AnchorAut
                         )
                     }
                     "superseded" -> {
-                        dao.applySupersededOperation(op.opId, item.optJSONObject("record")?.toRecord())
+                        val newer = item.optJSONObject("record")?.toRecord()
+                        com.anchor.app.hub.TaskKeeper.noteLost(context, op, newer?.deleted == true)
+                        dao.applySupersededOperation(op.opId, newer)
                     }
                     "rejected" -> {
                         val message = item.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }

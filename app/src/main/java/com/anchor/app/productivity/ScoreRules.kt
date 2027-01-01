@@ -29,17 +29,6 @@ internal fun duration(seconds: Double): String {
     return if (minutes < 60) "$minutes min" else if (minutes % 60 == 0L) "${minutes / 60} h" else "${minutes / 60} h ${minutes % 60} min"
 }
 
-internal object TaskScore : ScoreRule {
-    override val appId = "task-tracker"
-    override val name = "Tasks"
-    override val types = listOf("task")
-    override fun digest(type: String, id: String, payload: JSONObject): Any? =
-        dayOf(if (payload.isNull("due")) null else payload.optString("due"))?.let { it to (payload.optString("status") == "done") }
-    @Suppress("UNCHECKED_CAST")
-    override fun days(records: List<Digest>) = records.map { it.value as Pair<LocalDate, Boolean> }.groupBy({ it.first }, { it.second })
-        .mapValues { (_, done) -> val n = done.count { it }; DayPart(100.0 * n / done.size, "$n of ${done.size} ${if (done.size == 1) "task" else "tasks"}") }
-}
-
 internal object FocusScore : ScoreRule {
     private const val SETTINGS = "d5a888d3-d7c0-5f6c-8292-3cc51535a803"
     private class Day(val day: LocalDate, val focus: Map<String, Double>)
@@ -85,19 +74,4 @@ internal object WritingScore : ScoreRule {
             .mapValues { it.value.sum() }.filterValues { it > 0 }
             .mapValues { (_, words) -> DayPart((100.0 * words / goal).coerceAtMost(100.0), "$words of $goal words") }
     }
-}
-
-/**
- * Any other app, on any device, can write its own score: a record of type `day_score` under its own app id
- * with `day` (yyyy-mm-dd), `score` (0 to 100) and, if it likes, `detail` and `name`.
- */
-internal class PublishedScore(override val appId: String, override val name: String) : ScoreRule {
-    override val types = listOf(TYPE)
-    override fun digest(type: String, id: String, payload: JSONObject): Any? {
-        val score = payload.optDouble("score", Double.NaN)
-        if (score.isNaN()) return null
-        return (dayOf(payload.optString("day")) ?: return null) to DayPart(score.coerceIn(0.0, 100.0), payload.optString("detail").take(200))
-    }
-    override fun days(records: List<Digest>) = records.map { it.value as Pair<*, *> }.associate { it.first as LocalDate to it.second as DayPart }
-    companion object { const val TYPE = "day_score" }
 }

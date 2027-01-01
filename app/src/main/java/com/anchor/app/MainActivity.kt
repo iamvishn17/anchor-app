@@ -47,17 +47,19 @@ class MainActivity : ComponentActivity() {
         // A fresh start, not a rotation: also when Android kept the process after the app was swiped away.
         AnchorAuth.get(this).let { if (savedInstanceState == null && it.untrusted) it.clearSession() }
         setContent {
+            AnchorTheme.Apply(this)
+            val dark = AnchorTheme.dark
             SideEffect {
                 window.decorView.setBackgroundColor(CanvasBg.toArgb())
                 window.statusBarColor = TopBarBg.toArgb()
                 window.navigationBarColor = CanvasBg.toArgb()
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
-                bars.isAppearanceLightStatusBars = true
-                bars.isAppearanceLightNavigationBars = true
+                bars.isAppearanceLightStatusBars = !dark
+                bars.isAppearanceLightNavigationBars = !dark
                 bars.show(WindowInsetsCompat.Type.statusBars())
             }
             MaterialTheme(
-                colorScheme = lightColorScheme(
+                colorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
                     primary = Ink, secondary = Accent, background = CanvasBg,
                     surface = CardBg, onSurface = Ink, onBackground = Ink, error = Red
                 )
@@ -142,51 +144,6 @@ class TaskDatabase(
     context: android.content.Context,
     private val dao: com.anchor.app.data.local.AnchorDao = AnchorDatabase.get(context).dao()
 ) {
-    private val localTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
-    fun observeAll(): Flow<List<TaskItem>> = dao.observeRecords("task-tracker", "task").map { rows -> rows.mapNotNull { runCatching { item(it) }.getOrNull() } }
-    suspend fun all(): List<TaskItem> = dao.allTasks().map(::item)
-    private fun item(row: RecordEntity): TaskItem {
-        val payload = JSONObject(row.payloadJson)
-        return TaskItem(row.id, payload.optString("title"), payload.optString("due").takeIf { it.isNotBlank() && it != "null" },
-            payload.optInt("priority", 1), payload.optString("status", "todo"), payload.optString("notes", ""),
-            payload.optString("created_at"), payload.optString("finished_at").takeIf { it.isNotBlank() && it != "null" })
-    }
-    suspend fun add(title: String, due: String, priority: Int) {
-        val clean = TaskRules.cleanTitle(title)
-        require(clean.isNotEmpty()) { "Give the task a title." }
-        require(clean.length <= 200) { "Task titles must be 200 characters or fewer." }
-        val dueDate = due.trim().takeIf { it.isNotEmpty() }?.let {
-            try { java.time.LocalDate.parse(it).toString() }
-            catch (_: Exception) { throw IllegalArgumentException("The due date must look like 2026-12-31, or be left empty.") }
-        }
-        val id = java.util.UUID.randomUUID().toString().lowercase()
-        val now = System.currentTimeMillis()
-        val stamp = java.time.LocalDateTime.now().format(localTime)
-        val payload = JSONObject().put("title", clean).put("notes", "").put("priority", priority.coerceIn(0,2))
-            .put("status", "todo").put("due", dueDate ?: JSONObject.NULL)
-            .put("finished_at", JSONObject.NULL).put("created_at", stamp)
-        dao.saveLocalChange(RecordEntity("task-tracker", "task", id, payload.toString(), now), "upsert")
-    }
-    suspend fun advance(id: String, status: String) {
-        val current = dao.record("task-tracker", "task", id) ?: return
-        val payload = JSONObject(current.payloadJson)
-        val next = when(status) { "todo" -> "doing"; "doing" -> "done"; else -> "todo" }
-        payload.put("status", next)
-        payload.put("finished_at", if (next == "done") java.time.LocalDateTime.now().format(localTime) else JSONObject.NULL)
-        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis(), deleted=false), "upsert")
-    }
-    suspend fun complete(id: String) {
-        val current = dao.record("task-tracker", "task", id) ?: return
-        val payload = JSONObject(current.payloadJson)
-        if (payload.optString("status") == "done") return
-        payload.put("status", "done")
-        payload.put("finished_at", java.time.LocalDateTime.now().format(localTime))
-        dao.saveLocalChange(current.copy(payloadJson=payload.toString(), updatedAt=System.currentTimeMillis(), deleted=false), "upsert")
-    }
-    suspend fun delete(id: String) {
-        val current = dao.record("task-tracker", "task", id) ?: return
-        dao.saveLocalChange(current.copy(payloadJson="{}", updatedAt=System.currentTimeMillis(), deleted=true), "delete")
-    }
     fun observeWidgetLayout(surface: String): Flow<List<String>> {
         val id = AnchorIds.anchorRecordId("layout:$surface")
         return dao.observeRecord("anchor", "layout", id).map { row ->
@@ -203,19 +160,6 @@ class TaskDatabase(
         dao.saveLocalChange(
             RecordEntity("anchor", "layout", id, payload, System.currentTimeMillis()), "upsert"
         )
-    }
-    suspend fun saveProductivityApps(apps: List<String>, weights: Map<String, Int> = emptyMap()) {
-        val id = AnchorIds.anchorRecordId("productivity-apps")
-        // Weights, target, days off and colours are set on the PC. Keep them.
-        val current = dao.record("anchor", "productivity", id)
-        val payload = (current?.let { runCatching { JSONObject(it.payloadJson) }.getOrNull() } ?: JSONObject())
-            .put("apps", JSONArray(apps.distinct()))
-        if (weights.isNotEmpty()) {
-            val all = payload.optJSONObject("weights") ?: JSONObject()
-            weights.forEach { (app, weight) -> all.put(app, weight.coerceIn(1, 3)) }
-            payload.put("weights", all)
-        }
-        dao.saveLocalChange(RecordEntity("anchor", "productivity", id, payload.toString(), System.currentTimeMillis()), "upsert")
     }
     private val profileId = AnchorIds.anchorRecordId("profile")
     fun observeProfileName(): Flow<String> = dao.observeRecord("anchor", "profile", profileId).map { row ->
@@ -251,7 +195,3 @@ class TaskDatabase(
         dao.saveLocalChange(current.copy(payloadJson = payload.toString(), updatedAt = System.currentTimeMillis()), "upsert")
     }
 }
-data class TaskItem(
-    val id: String, val title: String, val due: String?, val priority: Int,
-    val status: String, val notes: String, val createdAt: String = "", val finishedAt: String? = null
-)
