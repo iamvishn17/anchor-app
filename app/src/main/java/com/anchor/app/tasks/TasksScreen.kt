@@ -80,7 +80,7 @@ private fun TodayPage(model: TasksModel, host: AppHost) {
     val entries = remember(model, day) { model.entries(day) }
     var others by remember { mutableStateOf(false) }
     val offered = remember(model, day) { model.others.items(day) }
-    @Composable fun main() {
+    @Composable fun list() {
         HeadCard(model, entries, day, tomorrow) { tomorrow = it }
         if (!tomorrow) Yesterday(model, host)
         Spacer(Modifier.height(12.dp))
@@ -93,9 +93,9 @@ private fun TodayPage(model: TasksModel, host: AppHost) {
         EntryList(model, entries, day, host)
     }
     if (host.tablet && offered.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.weight(1.9f)) { main() }
+        Column(Modifier.weight(1.9f)) { list() }
         Column(Modifier.weight(1f)) { AnchorCard { Heading("From your other apps"); OtherApps(model, offered, day, host) } }
-    } else main()
+    } else list()
     if (others) AnchorPanel("From your other apps", { others = false }, "Ticking them here ticks them in their own app.", buttons = { AnchorButton("Done", { others = false }) }) { OtherApps(model, offered, day, host) }
 }
 
