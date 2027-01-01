@@ -92,7 +92,7 @@ class AnchorDataSafetyTest {
         withServer({ name, body ->
             when (name) {
                 "sync_push" -> {
-                    val ops = JSONObject(body).getJSONArray("p_ops")
+                    val ops = body.getJSONArray("p_ops")
                     ok(JSONObject().put("results", org.json.JSONArray((0 until ops.length()).map { ops.getJSONObject(it) }.map { op ->
                         sent += op
                         if (op.getString("id") == "t1") JSONObject("""{"status":"superseded","record":{"app_id":"task-tracker","record_type":"task","id":"t1","payload":{},"updated_at":9,"version":2,"server_seq":6,"deleted":true}}""").put("op_id", op.getString("op_id"))
