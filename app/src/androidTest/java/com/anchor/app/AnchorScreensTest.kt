@@ -165,6 +165,7 @@ class AnchorScreensTest {
         .put("storage_path", "x/ab.anc").put("size_bytes", 48211).put("uploaded_at", "2026-12-23T10:00:00Z").put("versions", JSONArray().put(version)).put("mine", id == "habits")
 
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = rule.setContent {
+        com.anchor.app.ui.components.AnchorTheme.Apply(context)
         val pixels = androidx.compose.ui.platform.LocalView.current.rootView.width.takeIf { it > 0 } ?: androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels
         CompositionLocalProvider(LocalDensity provides Density(pixels / widthDp.toFloat(), fontScale)) {
             Box(Modifier.fillMaxSize().background(TopBarBg).statusBarsPadding()) { content() }
@@ -181,6 +182,8 @@ class AnchorScreensTest {
 
     private fun waitFor(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
+    private fun tapFirst(text: String) = rule.onAllNodesWithText(text)[0].performScrollTo().performClick()
+    private fun tapLast(text: String) = rule.onAllNodesWithText(text).let { all -> all[all.fetchSemanticsNodes().size - 1].performClick() }
     private fun tapIcon(description: String) = rule.onNodeWithContentDescription(description).performClick()
 
     private fun status(title: String) = runBlocking(Dispatchers.IO) { dao.records("task-tracker", "task").map { JSONObject(it.payloadJson) }.first { it.getString("title") == title }.getString("status") }
@@ -214,16 +217,16 @@ class AnchorScreensTest {
         rule.onNodeWithContentDescription("New task").performScrollTo().performTextInput("Read chapter 4")
         rule.onNodeWithText("Add").performScrollTo().performClick(); waitFor("Read chapter 4")
         rule.onNodeWithText("Add from your other apps").performScrollTo().performClick(); waitFor("Add all 5"); picture("09-other-apps")
-        tap("Add all 5"); rule.waitUntil(10_000) { runBlocking { dao.records("task-tracker", "pick") }.size == 5 }; tap("Done")
+        tapFirst("Add all 5"); rule.waitUntil(10_000) { runBlocking { dao.records("task-tracker", "pick") }.size == 5 }; tapLast("Done")
         rule.onNodeWithContentDescription("Finish Evening workout").performScrollTo().performClick()
         rule.waitUntil(10_000) { runBlocking { dao.record("attack-mode", "check", com.anchor.app.rules.Ids.tick("attack-mode", "check", "a10", LocalDate.now())) } != null }
         picture("10-tasks-list")
-        rule.onNodeWithText("Call home").performScrollTo().performClick(); waitFor("Priority"); picture("10-task-panel"); tap("Done")
-        rule.onNodeWithText("Habits").performScrollTo().performClick(); waitFor("New habit"); picture("10-habits")
+        rule.onNodeWithText("Call home").performScrollTo().performClick(); waitFor("Priority"); picture("10-task-panel"); tapLast("Done")
+        tapFirst("Habits"); waitFor("New habit"); picture("10-habits")
         tap("New habit"); waitFor("How"); picture("10-habit-form"); rule.onNodeWithContentDescription("Name").performTextInput("Walk"); tap("Save")
         rule.waitUntil(10_000) { runBlocking { dao.records("task-tracker", "habit") }.size == 4 }
-        rule.onNodeWithText("Calendar").performScrollTo().performClick(); waitFor("Mo"); Thread.sleep(700); picture("10-calendar")
-        tapIcon("Tasks settings"); waitFor("My day ends"); picture("10-settings"); tap("23:30"); waitFor("Save"); tap("Cancel"); tap("Done")
+        tapFirst("Calendar"); waitFor("Mo"); Thread.sleep(700); picture("10-calendar")
+        tapIcon("Tasks settings"); waitFor("My day ends"); picture("10-settings"); tap("23:30"); waitFor("Save"); tap("Cancel"); tapLast("Done")
         tapIcon("Back"); waitFor("Install a file")
     }
 
@@ -264,7 +267,7 @@ class AnchorScreensTest {
             tap("Apps"); waitFor("Runs on Windows"); picture("21-apps-$tag")
             for ((app, text) in listOf("Tasks" to "What has to get done?", "Attack Mode" to "One line about this day", "9×9 Grid" to "Fitness box 1")) {
                 rule.onNodeWithText(app).performScrollTo().performClick(); waitFor(text); picture("22-${app.take(5).trim()}-$tag")
-                if (app == "Tasks") { rule.onNodeWithText("Habits").performScrollTo().performClick(); waitFor("New habit"); picture("23-habits-$tag"); rule.onNodeWithText("Calendar").performScrollTo().performClick(); Thread.sleep(900); picture("23-calendar-$tag") }
+                if (app == "Tasks") { tapFirst("Habits"); waitFor("New habit"); picture("23-habits-$tag"); tapFirst("Calendar"); Thread.sleep(900); picture("23-calendar-$tag") }
                 tapIcon("Back"); waitFor("Install a file")
             }
             tap("Dashboard"); waitFor("Add widgets"); picture("20-dashboard-$tag")
@@ -378,7 +381,7 @@ class AnchorScreensTest {
         tap("Edit"); Thread.sleep(1500); picture("87-tablet-edit"); tap("Done"); tap("Family"); waitFor("College")
         tapIcon("Back"); waitFor("New document"); tapIcon("Back"); tap("Dashboard"); waitFor("Add widgets"); picture("88-tablet-dashboard")
         for ((app, text) in listOf("Tasks" to "From your other apps", "Attack Mode" to "One line about this day", "9×9 Grid" to "Fitness box 1")) {
-            tap("Apps"); waitFor("Install a file"); tap(app); waitFor(text); picture("89-tablet-${app.take(5).trim()}")
+            rule.onAllNodesWithText("Apps")[0].performClick(); waitFor("Install a file"); tap(app); waitFor(text); picture("89-tablet-${app.take(5).trim()}")
             if (app == "Tasks") { tap("Calendar"); Thread.sleep(900); picture("89-tablet-calendar") }
             tapIcon("Back"); waitFor("Install a file")
         }
