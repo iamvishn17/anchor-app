@@ -42,6 +42,8 @@ internal val CardBg get() = pick(0xFFFFFFFF, 0xFF1C1D20)
 internal val Raised get() = pick(0xFFFFFFFF, 0xFF26282B)
 internal val Ink get() = pick(0xFF16191D, 0xFFF1F2F4)
 internal val Muted get() = pick(0xFF646A73, 0xFFA2A6AD)
+/** The chosen one of several tabs. */
+internal val Chosen get() = pick(0xFFFFFFFF, 0xFF404349)
 /** Off, or not yet. */
 internal val Disabled get() = pick(0xFFB1B5BC, 0xFF5C6068)
 internal val Line get() = pick(0xFFE5E6E9, 0xFF2E3034)

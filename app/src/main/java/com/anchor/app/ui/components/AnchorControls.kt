@@ -158,7 +158,7 @@ internal fun <T> AnchorSegments(
             val active = value == selected
             Box(
                 Modifier.weight(1f).fillMaxHeight().heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
-                    .background(if (active) Raised else Color.Transparent)
+                    .background(if (active) Chosen else Color.Transparent)
                     .selectable(active, role = Role.Tab) { onSelect(value) }
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center

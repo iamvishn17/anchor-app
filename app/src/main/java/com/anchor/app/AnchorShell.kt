@@ -327,7 +327,8 @@ internal fun isNetworkAvailable(context: android.content.Context): Boolean {
 
 @Composable
 internal fun AnchorLogo(size: Int) {
-    Image(painterResource(R.drawable.anchor_logo), null, Modifier.size(size.dp))
+    Image(painterResource(R.drawable.anchor_logo), null, Modifier.size(size.dp),
+        colorFilter = if (AnchorTheme.dark) androidx.compose.ui.graphics.ColorFilter.tint(graphColor(1)) else null)
 }
 
 @Composable
