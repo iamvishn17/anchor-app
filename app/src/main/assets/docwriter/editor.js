@@ -3,7 +3,7 @@
    A block that was not changed is given back exactly as it came. */
 (() => {
 const $ = id => document.getElementById(id);
-const doc = $('doc'), flow = $('flow'), sheets = $('sheets'), floats = $('floats'), stage = $('stage');
+const doc = $('doc'), flow = $('flow'), sheets = $('sheets'), floats = $('floats'), stage = $('stage'), zoomer = $('zoomer');
 const host = window.Host || { changed() {}, state() {}, link() {}, ready() {}, addImage() { return ''; } };
 const NATURAL = 1.149;            // Arial's own line height; Qt's percentages multiply it
 const GAP = 22, PAD = 14;
@@ -13,6 +13,7 @@ const TAGS = new Set('P H1 H2 H3 H4 H5 H6 SPAN A UL OL LI HR TABLE TBODY THEAD T
 const DROP = new Set('SCRIPT STYLE IFRAME OBJECT EMBED LINK META TITLE HEAD SVG MATH TEMPLATE FORM INPUT BUTTON TEXTAREA SELECT VIDEO AUDIO'.split(' '));
 const ATTRS = new Set('style class href width height bgcolor border cellspacing cellpadding colspan rowspan type start align src valign color'.split(' '));
 const BLOCK = new Set('P H1 H2 H3 H4 H5 H6 DIV BLOCKQUOTE PRE'.split(' '));
+let zoom = 1, wide = false;      // wide: a tablet, where the sheet keeps its real size like on the PC
 let setup = { w: 793.7, h: 1122.52, m: [96, 96, 96, 96], header: '', footer: '', numbers: 'None' };
 let styles = {}, view = 'page', editing = false, gap = GAP, pages = 1, typed = 0, original = new Map(), nextKey = 1;
 let undoStack = [], redoStack = [], lastPush = 0, lastKind = '', savedRange = null, quiet = false;
@@ -255,25 +256,26 @@ function layout() {
   const dyn = $('dyn');
   const [t, r, b, l] = setup.m;
   if (view === 'text') {
-    dyn.textContent = rules; floats.replaceChildren(); stage.style.cssText = 'width:auto'; flow.style.cssText = 'padding:18px 18px 55vh';
+    dyn.textContent = rules; floats.replaceChildren(); stage.style.cssText = 'width:auto'; zoomer.style.cssText = wide ? 'max-width:760px' : ''; flow.style.cssText = 'padding:18px 18px 55vh';
     return;
   }
   const room = setup.h - t - b, step = setup.h + gap;
-  stage.style.cssText = `width:${setup.w}px;margin:${gap ? PAD : 0}px auto`;
+  const z = wide && gap ? zoom : 1;
+  stage.style.cssText = `width:${setup.w}px;margin:0;` + (z === 1 ? '' : `transform:scale(${z})`);
+  zoomer.style.cssText = `width:${setup.w * z}px;margin:${gap ? PAD : 0}px auto`;
   flow.style.cssText = `padding:${t}px ${r}px 0 ${l}px`;
   const breaks = [...doc.querySelectorAll('[data-pb]')];
   breaks.forEach((el, i) => el.setAttribute('data-pb', i + 1));
   const push = breaks.map(() => 0);
   const apply = () => dyn.textContent = rules + push.map((n, i) => `#doc [data-pb="${i + 1}"]{padding-top:${n}px!important}`).join('');
   const setFloats = n => { while (floats.children.length > n * 2) floats.lastChild.remove(); while (floats.children.length < n * 2) { const x = document.createElement('div'); x.className = floats.children.length % 2 ? 'g' : 'a'; floats.appendChild(x); } [...floats.children].forEach(x => x.style.height = (x.className === 'a' ? room : b + gap + t) + 'px'); };
-  const top = el => el.getBoundingClientRect().top - flow.getBoundingClientRect().top - t;
-  const zoom = 1;
+  const top = el => (el.getBoundingClientRect().top - flow.getBoundingClientRect().top) / z - t;
   apply();
   let count = Math.max(1, pages);
   for (let pass = 0; pass < 12; pass++) {
     setFloats(count);
-    breaks.forEach((el, i) => { push[i] = 0; apply(); const y = top(el) * zoom; const inPage = ((y % step) + step) % step; if (inPage > 1 && y > 1) { push[i] = step - inPage; apply(); } });
-    const end = doc.getBoundingClientRect().bottom - flow.getBoundingClientRect().top - t;
+    breaks.forEach((el, i) => { push[i] = 0; apply(); const y = top(el); const inPage = ((y % step) + step) % step; if (inPage > 1 && y > 1) { push[i] = step - inPage; apply(); } });
+    const end = (doc.getBoundingClientRect().bottom - flow.getBoundingClientRect().top) / z - t;
     const need = Math.max(1, Math.ceil((end - 1) / step));
     if (need <= count) { count = need; break; }
     count = need + (pass > 2 ? 2 : 0);
@@ -281,6 +283,7 @@ function layout() {
   setFloats(count);
   pages = count;
   flow.style.height = `${pages * step - gap - (gap ? 0 : 3)}px`;     // on paper: never a last empty sheet
+  zoomer.style.height = `${(pages * step - gap - (gap ? 0 : 3)) * z + (gap ? PAD : 0)}px`;
   while (sheets.children.length > pages) sheets.lastChild.remove();
   while (sheets.children.length < pages) { const s = document.createElement('div'); s.className = 'sheet'; sheets.appendChild(s); }
   const fill = (text, n) => text.replaceAll('{page}', n).replaceAll('{pages}', pages);
@@ -452,13 +455,15 @@ const COMMANDS = {
   text: v => document.execCommand('insertText', false, v),
   table: v => { const t = document.createElement('table'); for (const [k, x] of Object.entries({ border: 1, width: '100%', cellspacing: 0, cellpadding: 6, style: 'border-collapse:collapse;border-color:#C9CDD3;' })) t.setAttribute(k, x); let h = '<tbody>'; for (let r = 0; r < v.rows; r++) { h += '<tr>'; for (let c = 0; c < v.cols; c++) h += `<td width="${Math.floor(100 / v.cols)}%"${r ? '' : ' bgcolor="#F1F2F4"'}><p style="margin-top:0px;margin-bottom:0px;line-height:115%;"><br></p></td>`; h += '</tr>'; } t.innerHTML = h + '</tbody>'; insertBlock(t); caret(t.querySelector('p')); }
 };
+const headings = () => [...doc.children].filter(el => /^H[1-4]$/.test(el.tagName) || (el.tagName === 'P' && styleOf(el) === 'Title')).filter(el => el.textContent.trim());
 function report() {
   if (quiet) return;
   const r = range(), el = blockAt(r && r.startContainer), on = c => { try { return document.queryCommandState(c); } catch (e) { return false; } };
   const at = r && (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement), a = at && doc.contains(at) && at.closest('a');
   host.state(JSON.stringify({ bold: on('bold'), italic: on('italic'), underline: on('underline'), strike: on('strikeThrough'), style: styleOf(el),
     align: el && el.getAttribute('align') || 'left', list: kindOf(el && el.closest('li')), size: at ? Math.round(parseFloat(getComputedStyle(at).fontSize) * .75 * 10) / 10 : 11,
-    link: a ? a.getAttribute('href') : '', canUndo: undoStack.length > 0, canRedo: redoStack.length > 0, pages, words: countWords(plainText()) }));
+    link: a ? a.getAttribute('href') : '', canUndo: undoStack.length > 0, canRedo: redoStack.length > 0, pages, words: countWords(plainText()),
+    outline: wide ? headings().slice(0, 200).map(el => [/^H/.test(el.tagName) ? +el.tagName[1] : 1, el.textContent.trim().slice(0, 80)]) : [] }));
 }
 
 // ---------- events ----------
@@ -513,7 +518,7 @@ document.addEventListener('selectionchange', () => { const r = range(); if (r) {
 // ---------- what the app calls ----------
 const DW = window.DW = {
   load(o) {
-    setup = o.setup; styles = o.styles || styles; view = o.view || view; pages = 1; typed = 0; original = new Map(); undoStack = []; redoStack = [];
+    setup = o.setup; styles = o.styles || styles; view = o.view || view; wide = !!o.wide; zoom = o.zoom || 1; pages = 1; typed = 0; original = new Map(); undoStack = []; redoStack = [];
     viewport(); doc.replaceChildren(); scrollTo(0, 0);
     const fresh = [];
     for (const [el, src] of blocksOf(o.html || '')) { const k = String(nextKey++); el.setAttribute('data-k', k); doc.appendChild(el); fresh.push([k, el, src]); }
@@ -531,6 +536,9 @@ const DW = window.DW = {
     try { COMMANDS[name](value); } finally { quiet = false; }
     tidy(); layout(); touched();
   },
+  /* Keeps the text that is at the top of the screen where it is. */
+  zoom(z) { const at = scrollY / zoom; zoom = z; layout(); scrollTo(0, at * z); },
+  go(i) { const h = headings()[i]; if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); },
   undo() { if (undoStack.length) { redoStack.push(snap()); restore(undoStack.pop()); lastKind = ''; } },
   redo() { if (redoStack.length) { undoStack.push(snap()); restore(redoStack.pop()); lastKind = ''; } },
   collect() {

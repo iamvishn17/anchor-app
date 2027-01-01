@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -33,7 +34,11 @@ import com.anchor.app.data.local.AnchorDatabase
 import com.anchor.app.data.local.AnchorIds
 import com.anchor.app.data.local.clearAccountData
 import com.anchor.app.docs.DocStore
+import com.anchor.app.testutil.Emulator
 import com.anchor.app.testutil.DOC_WRITER
+import com.anchor.app.hub.write
+import com.anchor.app.testutil.ATTACK
+import com.anchor.app.testutil.GRID
 import com.anchor.app.testutil.HABITS
 import com.anchor.app.testutil.LocalTestHttpServer
 import com.anchor.app.testutil.testPackage
@@ -95,7 +100,7 @@ class AnchorScreensTest {
         File(context.filesDir, "installed-apps.json").writeText(JSONArray()
             .put(app("task-tracker", "Tasks", true)).put(app("doc-writer", "Doc Writer", true))
             .put(app("focuslog", "FocusLog", false)).toString())
-        for ((id, name, descriptor) in listOf(Triple("doc-writer", "Doc Writer", DOC_WRITER), Triple("habits", "Habits", HABITS))) {
+        for ((id, name, descriptor) in listOf(Triple("doc-writer", "Doc Writer", DOC_WRITER), Triple("habits", "Habits", HABITS), Triple("wake-alarm", "Wake Alarm", JSONObject("""{"schema":1}""")), Triple("attack-mode", "Attack Mode", ATTACK), Triple("nine-grid", "9×9 Grid", GRID))) {
             val file = File(context.cacheDir, "$id.anc").apply { writeBytes(testPackage(id, "1.0.0", name, JSONObject(descriptor.toString()))) }
             com.anchor.app.packages.PackageInstaller(context).install(android.net.Uri.fromFile(file))
         }
@@ -111,14 +116,39 @@ class AnchorScreensTest {
         put("habits", "habit", "h1", """{"name":"Read 20 minutes","created_at":"2026-01-01T08:00:00"}""")
         put("habits", "habit", "h2", """{"name":"Drink water","created_at":"2026-01-01T09:00:00"}""")
         for (back in 1L..5L) put("habits", "check", com.anchor.app.kit.KitMath.tickId("habits", "check", "h1", LocalDate.now().minusDays(back)), """{"item":"h1","day":"${LocalDate.now().minusDays(back)}","done":true}""")
+        for (back in 1L..5L) LocalDate.now().minusDays(back).let { day -> val at = day.atTime(6, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            put("wake-alarm", "wake", "wake$back", """{"day":"$day","alarm":"x","alarm_time":"06:30","scheduled_at":$at,"stopped_at":${if (back == 3L) null else at + back * 700_000},"result":"${if (back == 3L) "power_off" else "stopped"}","ring_seconds":${back * 130},"snoozes":${back % 3}}""") }
         val docs = DocStore(context, dao)
         val school = docs.saveFamily(null, "College", "#2F6BFF")
         docs.save("doc-1", LONG_DOCUMENT) { put("title", "Physics report").put("family_id", school).put("starred", true).put("pages", 4).put("preview", "The pendulum. We measured how the period of a pendulum depends on its length and compared it with the theory.") }
         docs.save("doc-2", "<p>Milk, eggs</p>") { put("title", "Shopping").put("pages", 1).put("preview", "Milk, eggs") }
-        val tasks = TaskDatabase(context, dao)
-        tasks.add("Buy a notebook", LocalDate.now().toString(), 2)
-        tasks.add("Prepare the physics presentation for Monday", "", 1)
-        tasks.add("Call home", LocalDate.now().plusDays(3).toString(), 0)
+        val now = java.time.LocalDateTime.now()
+        suspend fun model() = com.anchor.app.hub.Books.read(dao, com.anchor.app.hub.Books.kinds("task-tracker", com.anchor.app.rules.Tasks.KINDS)).let { com.anchor.app.rules.TasksModel(it, com.anchor.app.rules.Others(it, emptyList()), now) }
+        suspend fun add(title: String, priority: Int) = dao.write(com.anchor.app.rules.TasksActions(model()).addTask(title, priority)!!.changes)
+        put("task-tracker", "settings", com.anchor.app.rules.Tasks.fixed("settings"), """{"since":"${LocalDate.now().minusDays(40)}","bedtime":"23:30"}""")
+        add("Buy a notebook", 2); add("Prepare the physics presentation for Monday", 1); add("Call home", 0)
+        put("task-tracker", "task", "y1", """{"title":"Pay the phone bill","priority":1,"status":"todo","created_at":"${LocalDate.now().minusDays(1)}T10:00:00"}""")
+        fun habit(name: String, mode: String, more: String) = """{"name":"$name","mode":"$mode","category":"Health","start":"${LocalDate.now().minusDays(24)}","created_at":"${LocalDate.now().minusDays(24)}T09:00:00"$more}"""
+        put("task-tracker", "habit", "hb1", habit("Stretch", "daily", "")); put("task-tracker", "habit", "hb2", habit("Coffee", "limit", ""","amount":6,"unit":"cups""""))
+        put("task-tracker", "habit", "11111111-2222-4333-8444-555555555555", habit("Read before sleeping", "grow", ""))
+        for (back in 1L..24L) LocalDate.now().minusDays(back).let { day ->
+            for (h in listOf("hb1", "hb2", "11111111-2222-4333-8444-555555555555")) if (back % 9 != 0L) put("task-tracker", "habit_day", com.anchor.app.rules.Tasks.fixed("habit:$h:$day"), """{"habit":"$h","day":"$day","done":true,"count":1,"at":"${day}T20:00:00"}""")
+            if (back > 1 && back % 2 == 0L) put("task-tracker", "task", "past$back", """{"title":"Something from day $back","priority":1,"status":"done","created_at":"${day}T08:00:00","finished_at":"${day}T18:10:00"}""") }
+        for ((slot, names) in listOf(listOf("Work on the manga", "Study drawing"), listOf("Evening workout", "Eat enough protein"), listOf("Read the book")).withIndex()) {
+            val power = com.anchor.app.rules.Attack.fixed("power:$slot")
+            put("attack-mode", "power", power, """{"name":"${listOf("Rich", "Muscular", "Intelligent")[slot]}"}""")
+            names.forEachIndexed { n, name -> val id = "a$slot$n"; put("attack-mode", "task", id, """{"name":"$name","power":"$power","weekdays":[],"place":$n,"created_at":"${LocalDate.now().minusDays(30)}T08:00:00"}""")
+                for (back in 1L..14L) if ((back + slot + n) % 3 != 0L) LocalDate.now().minusDays(back).let { put("attack-mode", "check", com.anchor.app.rules.Ids.tick("attack-mode", "check", id, it), """{"item":"$id","day":"$it","done":true}""") } }
+        }
+        put("nine-grid", "goal", "g1", """{"name":"Pass the JLPT N2 and stay fit","due":"${LocalDate.now().plusDays(150)}","created_at":"2026-12-01T08:00:00"}""")
+        listOf("Fitness" to "Health", "Japanese" to "Skills", "College" to "Work", "Mind" to "Mind").forEachIndexed { slot, (name, category) ->
+            val area = com.anchor.app.rules.Grid.areaId("g1", slot)
+            put("nine-grid", "area", area, """{"goal":"g1","slot":$slot,"name":"$name","category":"$category"}""")
+            for (n in 0..3) { val id = "b$slot$n"; put("nine-grid", "routine", id, """{"name":"$name box ${n + 1}","area":"$area","slot":$n,"weekdays":[],"created_at":"2026-12-01T08:00:00","archived":false}""")
+                for (back in (if (n == 0) 0L else 1L)..6L) if (n < 3) LocalDate.now().minusDays(back).let { put("nine-grid", "check", com.anchor.app.rules.Ids.tick("nine-grid", "check", id, it), """{"item":"$id","day":"$it","done":true}""") } }
+            if (slot == 1) put("nine-grid", "step", "s1", """{"name":"Register for the exam","area":"$area","slot":5,"due":"${LocalDate.now().plusDays(90)}","done_day":"","created_at":"2026-12-01T08:00:00"}""")
+        }
+        put("anchor", "balance", AnchorIds.anchorRecordId("balance"), """{"v":1,"on":true,"versions":[]}""")
     }
 
     @After fun cleanUp() = runBlocking(Dispatchers.IO) {
@@ -135,7 +165,8 @@ class AnchorScreensTest {
         .put("storage_path", "x/ab.anc").put("size_bytes", 48211).put("uploaded_at", "2026-12-23T10:00:00Z").put("versions", JSONArray().put(version)).put("mine", id == "habits")
 
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = rule.setContent {
-        val pixels = context.resources.displayMetrics.widthPixels
+        com.anchor.app.ui.components.AnchorTheme.Apply(context)
+        val pixels = androidx.compose.ui.platform.LocalView.current.rootView.width.takeIf { it > 0 } ?: androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels
         CompositionLocalProvider(LocalDensity provides Density(pixels / widthDp.toFloat(), fontScale)) {
             Box(Modifier.fillMaxSize().background(TopBarBg).statusBarsPadding()) { content() }
         }
@@ -146,74 +177,113 @@ class AnchorScreensTest {
     private fun picture(name: String) {
         rule.waitForIdle()
         Thread.sleep(500)
-        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val full = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
-        val small = Bitmap.createScaledBitmap(full.copy(Bitmap.Config.ARGB_8888, false), 480, 480 * full.height / full.width, true)
-        File(folder).mkdirs()
-        File(folder, "$name.jpg").outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 72, it) }
+        com.anchor.app.testutil.Emulator.picture(name)
     }
 
     private fun waitFor(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
+    private fun tapFirst(text: String) = rule.onAllNodesWithText(text)[0].performScrollTo().performClick()
+    private fun tapLast(text: String) = rule.onAllNodesWithText(text).let { all -> all[all.fetchSemanticsNodes().size - 1].performClick() }
     private fun tapIcon(description: String) = rule.onNodeWithContentDescription(description).performClick()
 
-    @Test fun finishingATaskInServicesChangesTheDashboardScore() {
+    private fun status(title: String) = runBlocking(Dispatchers.IO) { dao.records("task-tracker", "task").map { JSONObject(it.payloadJson) }.first { it.getString("title") == title }.getString("status") }
+    private fun look(dark: Boolean) = rule.runOnUiThread { com.anchor.app.ui.components.AnchorTheme.choose(context, if (dark) com.anchor.app.ui.components.Look.DARK else com.anchor.app.ui.components.Look.LIGHT) }
+
+    @Test fun finishingATaskInServicesCanBeTakenBack() {
         showApp()
-        waitFor("Add widgets"); picture("01-dashboard")
-        tap("Add widgets"); waitFor("Words today"); picture("04-widgets")
+        waitFor("Add widgets"); waitFor("Balance"); picture("01-dashboard")
+        rule.onNodeWithText("Add widgets").performScrollTo().performClick(); waitFor("Words today"); picture("04-widgets")
         rule.onAllNodesWithText("Add")[0].performScrollTo().performClick(); tap("Done"); waitFor("Continue")
         tap("Services"); waitFor("Buy a notebook"); picture("02-services")
-        tapIcon("Finish Buy a notebook")
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("Buy a notebook").fetchSemanticsNodes().isEmpty() }
-        tap("Dashboard"); waitFor("Done today"); picture("03-dashboard-after")
-        val before = runBlocking(Dispatchers.IO) { TaskDatabase(context, dao).all().first { it.title == "Buy a notebook" } }
-        assertEquals("done", before.status)
+        rule.onNodeWithContentDescription("Finish Buy a notebook").performScrollTo().performClick(); waitFor("Undo")
+        rule.waitUntil(10_000) { status("Buy a notebook") == "done" }
+        tap("Undo"); rule.waitUntil(10_000) { status("Buy a notebook") == "todo" }
+        waitFor("Buy a notebook")
+        rule.onNodeWithContentDescription("Finish Buy a notebook").performScrollTo().performClick()
+        rule.waitUntil(10_000) { status("Buy a notebook") == "done" }
+        tap("Dashboard"); waitFor("Add widgets"); picture("03-dashboard-after")
     }
 
-    @Test fun tasksCanBeAddedAndOpened() {
+    @Test fun tasksHabitsAndTheCalendarWork() {
         showApp()
         tap("Apps"); waitFor("Runs on Windows"); picture("05-apps")
         rule.onNodeWithText("Tasks").performTouchInput { longClick() }
         waitFor("Uninstall"); picture("06-menu")
         tap("Uninstall"); waitFor("Uninstall Tasks?"); picture("07-uninstall"); tap("Cancel")
         rule.onNodeWithText("Tasks").performClick()
-        waitFor("Add task")
-        rule.onNodeWithContentDescription("New task").performTextInput("Read chapter 4")
-        rule.onNodeWithText("No date").performClick()
-        waitFor("Due date"); picture("09-calendar"); tap("Cancel")
-        rule.onNodeWithText("Add task").performScrollTo().performClick()
-        waitFor("Read chapter 4")
-        rule.onNodeWithText("Read chapter 4").performScrollTo().assertIsDisplayed()
-        picture("08-tasks")
+        waitFor("Forgot to tick something yesterday?"); picture("08-tasks")
+        rule.onAllNodesWithText("Pay the phone bill")[0].performScrollTo().performClick()
+        rule.waitUntil(10_000) { status("Pay the phone bill") == "done" }
+        rule.onNodeWithContentDescription("New task").performScrollTo().performTextInput("Read chapter 4")
+        rule.onNodeWithText("Add").performScrollTo().performClick(); waitFor("Read chapter 4")
+        rule.onNodeWithText("Add from your other apps").performScrollTo().performClick(); waitFor("Add all 5"); picture("09-other-apps")
+        tapFirst("Add all 5"); rule.waitUntil(10_000) { runBlocking { dao.records("task-tracker", "pick") }.size == 5 }; tapLast("Done")
+        rule.onNodeWithContentDescription("Finish Evening workout").performScrollTo().performClick()
+        rule.waitUntil(10_000) { runBlocking { dao.record("attack-mode", "check", com.anchor.app.rules.Ids.tick("attack-mode", "check", "a10", LocalDate.now())) } != null }
+        picture("10-tasks-list")
+        rule.onNodeWithText("Call home").performScrollTo().performClick(); waitFor("Priority"); picture("10-task-panel"); tapLast("Done")
+        tapFirst("Habits"); waitFor("New habit"); picture("10-habits")
+        tap("New habit"); waitFor("How"); picture("10-habit-form"); rule.onNodeWithContentDescription("Name").performTextInput("Walk"); tap("Save")
+        rule.waitUntil(10_000) { runBlocking { dao.records("task-tracker", "habit") }.size == 4 }
+        tapFirst("Calendar"); waitFor("Mo"); Thread.sleep(700); picture("10-calendar")
+        tapIcon("Tasks settings"); waitFor("My day ends"); picture("10-settings"); tap("23:30"); waitFor("Save"); tap("Cancel"); tapLast("Done")
         tapIcon("Back"); waitFor("Install a file")
     }
 
-    @Test fun accountSettingsSyncAndProductivityOpen() {
+    @Test fun attackModeAndTheGridHaveTheirOwnDay() {
+        showApp()
+        tap("Apps"); waitFor("Attack Mode"); tap("Attack Mode"); waitFor("Evening workout"); picture("11-attack")
+        rule.onNodeWithContentDescription("Evening workout").performScrollTo().performClick()
+        rule.waitUntil(10_000) { runBlocking { dao.record("attack-mode", "check", com.anchor.app.rules.Ids.tick("attack-mode", "check", "a10", LocalDate.now())) }?.let { JSONObject(it.payloadJson).getBoolean("done") } == true }
+        tap("Week"); waitFor("Add a task"); picture("11-attack-week"); tapIcon("Back")
+        waitFor("9×9 Grid"); tap("9×9 Grid"); waitFor("Fitness box 2"); picture("11-grid-today")
+        rule.onNodeWithContentDescription("Register for the exam").performScrollTo().performClick()
+        rule.waitUntil(10_000) { JSONObject(runBlocking { dao.record("nine-grid", "step", "s1") }!!.payloadJson).getString("done_day") == LocalDate.now().toString() }
+        rule.onNodeWithText("Grid").performScrollTo().performClick(); waitFor("Counts for Health"); picture("11-grid-whole")
+    }
+
+    @Test fun accountSettingsSyncAndBalanceOpen() {
         showApp()
         waitFor("Add widgets")
         tapIcon("Account"); waitFor("Sign out"); picture("11-drawer")
         tap("Settings"); waitFor("Your name")
         rule.onNodeWithContentDescription("Your name").performTextInput("Sam")
         tap("Save name"); waitFor("Saved."); tap("Advanced"); picture("12-settings")
+        tap("Dark"); rule.waitUntil(5_000) { com.anchor.app.ui.components.AnchorTheme.dark }; picture("12-settings-dark"); tap("Light")
         tapIcon("Back"); waitFor("Add widgets")
         rule.onNode(androidx.compose.ui.test.hasContentDescription("Sync:", substring = true)).performClick()
         waitFor("Last sync"); picture("13-sync"); tap("Close")
-        rule.onNodeWithText("Today's score").performClick()
-        waitFor("Choose apps"); picture("14-productivity")
-        tap("Last 30 days"); tap("Choose apps"); waitFor("Productivity apps"); picture("15-productivity-apps"); tap("Cancel"); picture("16-productivity-30")
+        waitFor("Balance"); rule.onNodeWithText("Balance").performClick()
+        waitFor("What filled it"); picture("14-balance-day")
+        tap("Week"); waitFor("Recorded days"); picture("14-balance-week"); tap("Month"); picture("14-balance-month")
     }
 
     @Test fun nothingIsCutOffAtOtherSizes() {
         showApp()
         waitFor("Add widgets")
-        for ((width, scale) in listOf(360 to 1f, 411 to 2f, 800 to 1f)) {
-            rule.runOnUiThread { widthDp = width; fontScale = scale }
+        for ((width, scale, dark) in listOf(Triple(360, 1f, true), Triple(411, 2f, false), Triple(800, 1f, true))) {
+            rule.runOnUiThread { widthDp = width; fontScale = scale }; look(dark)
             val tag = "$width-${(scale * 100).toInt()}"
             tap("Apps"); waitFor("Runs on Windows"); picture("21-apps-$tag")
-            rule.onNodeWithText("Tasks").performClick(); waitFor("Add task"); picture("22-tasks-$tag")
-            tapIcon("Back"); waitFor("Install a file")
+            for ((app, text) in listOf("Tasks" to "What has to get done?", "Attack Mode" to "One line about this day", "9×9 Grid" to "Fitness box 1")) {
+                rule.onNodeWithText(app).performScrollTo().performClick(); waitFor(text); picture("22-${app.take(5).trim()}-$tag")
+                if (app == "Tasks") { tapFirst("Habits"); waitFor("New habit"); picture("23-habits-$tag"); tapFirst("Calendar"); Thread.sleep(900); picture("23-calendar-$tag") }
+                tapIcon("Back"); waitFor("Install a file")
+            }
             tap("Dashboard"); waitFor("Add widgets"); picture("20-dashboard-$tag")
         }
+        look(false)
+    }
+
+    @Test fun darkPagesOfTheOtherApps() {
+        look(true); showApp()
+        try {
+            tap("Apps"); waitFor("Doc Writer"); tap("Doc Writer"); waitFor("Physics report"); picture("90-dark-docs")
+            tap("Physics report"); waitFor("Edit"); Thread.sleep(1500); picture("91-dark-document"); tapIcon("Back"); waitFor("New document"); tapIcon("Back")
+            waitFor("Wake Alarm"); rule.onNodeWithText("Wake Alarm").performScrollTo().performClick(); waitFor("New alarm"); picture("92-dark-alarm"); tapIcon("Back")
+            waitFor("App Market"); rule.onNodeWithText("App Market").performScrollTo().performClick(); waitFor("Get"); picture("93-dark-market"); tap("Get"); waitFor("Get Gym Log?"); picture("94-dark-panel"); tap("Cancel"); tapIcon("Back")
+            waitFor("Habits"); rule.onNodeWithText("Habits").performScrollTo().performClick(); waitFor("Drink water"); picture("95-dark-kit")
+        } finally { look(false) }
     }
 
     @Test fun theMarketShowsWhatThisPhoneCanDo() {
@@ -243,6 +313,7 @@ class AnchorScreensTest {
         waitFor("Physics report"); picture("60-docs")
         tap("Physics report"); waitFor("Edit"); Thread.sleep(1500); picture("61-document")
         tap("Edit"); rule.waitUntil(10_000) { rule.onAllNodesWithText("Normal text ▾").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithText("Done").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(1200)
+        com.anchor.app.testutil.Emulator.clearErrorBoxes()
         for (letter in "Typed on the phone, twice. ") { InstrumentationRegistry.getInstrumentation().sendStringSync(letter.toString()); Thread.sleep(70) }
         Thread.sleep(700); picture("62-editing")
         fun text() = runBlocking { DocStore(context, dao).let { it.html(it.document("doc-1")!!) } }
@@ -279,6 +350,43 @@ class AnchorScreensTest {
             }
             assertEquals(pages, pdf.pageCount)
         }
+    }
+
+    @Test fun anAlarmIsMadeAndTurnedOff() {
+        showApp()
+        tap("Apps"); waitFor("Wake Alarm"); tap("Wake Alarm"); waitFor("New alarm"); picture("83-alarm-empty")
+        rule.onNodeWithText("New alarm").performScrollTo().performClick(); waitFor("Test it now")
+        rule.onNode(androidx.compose.ui.test.hasTestTag("Hour")).performScrollToIndex(6)
+        rule.onNode(androidx.compose.ui.test.hasTestTag("Minute")).performScrollToIndex(30)
+        rule.onNodeWithContentDescription("Name").performTextInput("College"); picture("84-alarm-form")
+        tap("Save"); rule.waitUntil(10_000) { runBlocking { dao.records("wake-alarm", "alarm") }.isNotEmpty() }
+        val saved = JSONObject(runBlocking { dao.records("wake-alarm", "alarm") }.single().payloadJson)
+        assertEquals("06:30", saved.getString("time")); assertEquals(5, saved.getJSONArray("weekdays").length())
+        val engine = com.anchor.app.alarm.AlarmEngine.get(context)
+        rule.waitUntil(10_000) { engine.next()?.first?.name == "College" }
+        picture("85-alarm-list")
+        rule.onNodeWithContentDescription("Alarm 06:30").performScrollTo().performClick()
+        rule.waitUntil(10_000) { engine.next() == null }
+    }
+
+    @Test fun tabletsShowDocumentsLikeThePc() {
+        Emulator.shell("wm size 2560x1600"); Emulator.shell("wm density 320")     // a tablet of 1280 x 800
+        Emulator.shell("settings put system accelerometer_rotation 0")
+        Thread.sleep(3000); Emulator.clearErrorBoxes(); rule.runOnUiThread { widthDp = 1280 }
+        try {
+        showApp()
+        tap("Apps"); waitFor("Doc Writer"); tap("Doc Writer"); waitFor("Physics report"); tap("Physics report")
+        waitFor("Edit"); waitFor("Outline"); waitFor("Experiment 2"); Thread.sleep(1500); picture("86-tablet-document")
+        rule.onNodeWithContentDescription("Zoom out").performClick(); waitFor("90%")
+        tap("Edit"); Thread.sleep(1500); picture("87-tablet-edit"); tap("Done"); tap("Family"); waitFor("College")
+        tapIcon("Back"); waitFor("New document"); tapIcon("Back"); tap("Dashboard"); waitFor("Add widgets"); picture("88-tablet-dashboard")
+        for ((app, text) in listOf("Tasks" to "From your other apps", "Attack Mode" to "One line about this day", "9×9 Grid" to "Fitness box 1")) {
+            rule.onAllNodesWithText("Apps")[0].performClick(); waitFor("Install a file"); tap(app); waitFor(text); picture("89-tablet-${app.take(5).trim()}")
+            if (app == "Tasks") { tap("Calendar"); Thread.sleep(900); picture("89-tablet-calendar") }
+            tapIcon("Back"); waitFor("Install a file")
+        }
+        tap("Dashboard"); waitFor("Balance"); tap("Balance"); waitFor("What filled it"); picture("89-tablet-balance")
+        } finally { Emulator.shell("wm size reset"); Emulator.shell("wm density reset"); Thread.sleep(2500) }
     }
 
     @Test fun signInPage() {

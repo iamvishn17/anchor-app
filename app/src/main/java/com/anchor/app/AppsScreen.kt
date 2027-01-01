@@ -58,7 +58,7 @@ private fun AppCell(name: String, note: String?, onClick: () -> Unit, onLong: ((
         }
         Spacer(Modifier.height(8.dp))
         Text(name, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        if (note != null) Text(note, color = if (badge) Accent else Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
+        if (note != null) Text(note, color = if (badge) AccentText else Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -75,7 +75,7 @@ internal fun AppsScreen(
         value = withContext(Dispatchers.IO) { Market(context.applicationContext, AnchorAuth.get(context)).cached().associate { it.id to it.icon } } }
     val cells = buildList<@Composable () -> Unit> {
         add { AppCell("App Market", null, onMarket) {
-            Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(Ink), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Storefront, null, Modifier.size(36.dp), tint = Color.White) } } }
+            Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(Ink), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Storefront, null, Modifier.size(36.dp), tint = OnInk) } } }
         apps.forEach { app -> add {
             var menu by remember(app.id) { mutableStateOf(false) }
             val update = waiting.firstOrNull { it.id == app.id }
@@ -113,7 +113,7 @@ internal fun AppsScreen(
         if (elsewhere.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
             Text("On your PC", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("These apps run on Windows. Those that keep a score count in Productivity here too.", color = Muted, fontSize = 13.sp)
+            Text("These apps run on Windows. What they record counts in Balance here too.", color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             grid(elsewhere.map { app -> { AppCell(app.name, null, {}, faded = false) { MarketIcon(app.name, icons[app.id].orEmpty(), 72) } } })
         }

@@ -33,7 +33,6 @@ import com.anchor.app.AppHost
 import com.anchor.app.NativeApp
 import com.anchor.app.NativeWidgetSpec
 import com.anchor.app.PageFrame
-import com.anchor.app.productivity.WritingScore
 import com.anchor.app.ui.components.*
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +42,6 @@ import org.json.JSONObject
 
 internal object DocWriterApp : NativeApp {
     override val id = DocStore.APP
-    override val score = WritingScore
     override val widgets = listOf(
         NativeWidgetSpec("last", "dashboard", "Last document", "Carry on where you stopped."),
         NativeWidgetSpec("words", "dashboard", "Words today", "Today's words, your goal and the last seven days."),
@@ -164,9 +162,9 @@ private fun DocLibraryScreen(host: AppHost, store: DocStore, onOpen: (String) ->
                     val color = families.firstOrNull { it.id == doc.family }?.color?.let(::familyColor)
                     Box(Modifier.weight(1f)) {
                         Column(Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClick = { menu = true }) { if (doc.trashed) menu = true else onOpen("open:${doc.id}") }) {
-                            Surface(Modifier.fillMaxWidth().aspectRatio(.92f), shape = RoundedCornerShape(12.dp), color = CardBg, border = BorderStroke(1.dp, Line)) {
+                            Surface(Modifier.fillMaxWidth().aspectRatio(.92f), shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
                                 Box {
-                                    Text(doc.preview.ifBlank { "Empty page" }, Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp), color = if (doc.preview.isBlank()) Muted else Ink, fontSize = 9.sp, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
+                                    Text(doc.preview.ifBlank { "Empty page" }, Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp), color = Color(if (doc.preview.isBlank()) 0xFF646A73 else 0xFF16191D), fontSize = 9.sp, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
                                     if (color != null) Box(Modifier.fillMaxWidth().height(5.dp).background(color))
                                     if (doc.starred) Icon(Icons.Rounded.Star, "Starred", Modifier.align(Alignment.BottomEnd).padding(8.dp).size(18.dp), tint = Amber)
                                 }
@@ -267,6 +265,6 @@ private fun Chip(text: String, on: Boolean, dot: Color? = null, onLong: (() -> U
     Row(Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(50)).background(if (on) Ink else CardBg).border(1.dp, if (on) Ink else Line, RoundedCornerShape(50))
         .combinedClickable(onLongClick = onLong, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (dot != null) { Box(Modifier.size(9.dp).clip(CircleShape).background(dot)); Spacer(Modifier.width(7.dp)) }
-        Text(text, color = if (on) Color.White else Ink, fontSize = 13.sp, maxLines = 1)
+        Text(text, color = if (on) OnInk else Ink, fontSize = 13.sp, maxLines = 1)
     }
 }

@@ -62,17 +62,15 @@ A **value** is `{"record", "op", "field", "days", "where", "day_field"}`. `op` i
 **Ticks of a checklist** are records of type `log`: `{"item": <item id>, "day": "yyyy-mm-dd", "done": true}`. Their id is
 `uuid5(6f0f3b1e-2f55-5c0a-9f3e-8f6f1f0c7a11, "<app id>:<log>:<item id>:<day>")`, so a tick on the PC and one on the phone are the same record. Windows must use the same id. An item with `"archived": true` is hidden.
 
-## Score
+## Balance
 
-- `{"type": "checklist", "items": "habit", "log": "check"}`: ticked / due * 100. A day with nothing due has no score.
+`"balance": [{"part": "main", "categories": ["Health"], "rule": "Tick the day's boxes.", "per_week": 7}]` names what the app fills in Balance, and `score` says how full it is, from 0 to 100:
+
+- `{"type": "checklist", "items": "habit", "log": "check"}`: ticked / due * 100. A day with nothing due has no value. Such an app can also be picked from in Tasks.
 - `{"type": "goal", "value": {...}, "goal": 60, "unit": "min"}`: the value of that day / goal * 100, at most 100.
 
-Windows must calculate the same, or the two devices show different numbers.
-
-## A PC app without a phone version
-
-It can still count on the phone. Write one record of type `day_score` under its own app id for each day:
-`{"day": "yyyy-mm-dd", "score": 0-100, "detail": "20 pages"}`, with the id `uuid5(6f0f3b1e-2f55-5c0a-9f3e-8f6f1f0c7a11, "<app id>:day_score:<day>")`. FocusLog, Tasks and Doc Writer do not need this: ANCHOR knows their rules.
+Windows calculates every day and keeps it in `anchor/balance_month`. The phone reads that record and never writes it. Only today is also worked out on the phone, so that a tick counts at once.
+An app that exists only for the PC needs nothing else to count on the phone.
 
 ## Example
 

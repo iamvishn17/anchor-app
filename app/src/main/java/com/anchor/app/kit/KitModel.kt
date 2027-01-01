@@ -34,7 +34,9 @@ internal data class KitRow(val type: String, val id: String, val data: JSONObjec
 
 internal class KitDefinition(
     val appId: String, val name: String, val records: Map<String, KitRecord>, val screens: List<KitScreen>,
-    val widgets: List<KitWidget>, private val scoreSpec: JSONObject?
+    val widgets: List<KitWidget>, private val scoreSpec: JSONObject?,
+    /** What this app fills in Balance. */
+    val balance: List<com.anchor.app.rules.Part> = emptyList()
 ) {
     val score: ScoreRule? = scoreSpec?.let { KitScore(this, it) }
 
@@ -74,7 +76,9 @@ internal class KitDefinition(
             val widgets = objects(json.optJSONArray("widgets")).map { w ->
                 KitWidget(w.optString("id"), w.optString("title"), w.optString("description"), w.optString("surface", "dashboard"), blocks(w))
             }.filter { it.id.isNotBlank() && it.blocks.isNotEmpty() }
-            return KitDefinition(appId, name, records, screens, widgets, json.optJSONObject("score"))
+            val balance = objects(json.optJSONArray("balance")).mapNotNull { b -> b.optString("part").takeIf { it.isNotBlank() }?.let {
+                com.anchor.app.rules.Part("$appId:$it", if (it == "main") "" else b.optString("label"), texts(b.optJSONArray("categories")), b.optString("rule"), b.optInt("per_week", 7).coerceIn(1, 7)) } }
+            return KitDefinition(appId, name, records, screens, widgets, json.optJSONObject("score"), balance)
         }
 
         private fun blocks(owner: JSONObject) = objects(owner.optJSONArray("blocks"))

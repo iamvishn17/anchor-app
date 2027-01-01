@@ -79,16 +79,35 @@ class AnchorDataSafetyTest {
         assertEquals("second", JSONObject(next.payloadJson!!).getString("text"))
     }
 
+    /** Finished in flight mode on its last day. The PC started first and let it run out. */
     @Test
-    fun savingProductivityAppsKeepsTheRulesFromThePc() = withDao { dao ->
-        val id = AnchorIds.anchorRecordId("productivity-apps")
-        dao.putRecord(RecordEntity("anchor", "productivity", id,
-            """{"apps":["focuslog"],"weights":{"focuslog":3},"target":80}""", 1, syncState = "synced"))
-        TaskDatabase(context, dao).saveProductivityApps(listOf("focuslog", "task-tracker"))
-        val saved = JSONObject(dao.record("anchor", "productivity", id)!!.payloadJson)
-        assertEquals(80, saved.getInt("target"))
-        assertEquals(3, saved.getJSONObject("weights").getInt("focuslog"))
-        assertEquals(2, saved.getJSONArray("apps").length())
+    fun aFinishThatCameTooLateIsNotLost() = withDao { dao ->
+        val today = java.time.LocalDate.now()
+        val made = "${today.minusDays(3)}T09:00:00"
+        val finished = "${today.minusDays(1)}T21:30:00"
+        val gone = com.anchor.app.rules.Tasks.fixed("gone:t1")
+        dao.putSyncState(SyncStateEntity("account-b", "device", lastSeq = 5, snapshotDone = true, lastSuccessAt = 1))
+        dao.saveLocalChange(RecordEntity("task-tracker", "task", "t1", """{"title":"Pay rent","priority":1,"status":"done","created_at":"$made","finished_at":"$finished","due":null}""", 5), "upsert")
+        val sent = mutableListOf<JSONObject>()
+        withServer({ name, body ->
+            when (name) {
+                "sync_push" -> {
+                    val ops = body.getJSONArray("p_ops")
+                    ok(JSONObject().put("results", org.json.JSONArray((0 until ops.length()).map { ops.getJSONObject(it) }.map { op ->
+                        sent += op
+                        if (op.getString("id") == "t1") JSONObject("""{"status":"superseded","record":{"app_id":"task-tracker","record_type":"task","id":"t1","payload":{},"updated_at":9,"version":2,"server_seq":6,"deleted":true}}""").put("op_id", op.getString("op_id"))
+                        else JSONObject("""{"status":"applied","version":1,"server_seq":9}""").put("op_id", op.getString("op_id"))
+                    })).toString())
+                }
+                "sync_changes" -> ok("""{"changes":[{"app_id":"task-tracker","record_type":"gone","id":"$gone","payload":{"title":"Pay rent","start":"${today.minusDays(3)}","made":"${today.minusDays(3)}","shown_from":"${today.minusDays(3)}","priority":1},"updated_at":9,"version":1,"server_seq":7},
+                    {"app_id":"task-tracker","record_type":"settings","id":"${com.anchor.app.rules.Tasks.fixed("settings")}","payload":{"since":"${today.minusDays(20)}"},"updated_at":9,"version":1,"server_seq":8}],"next_since":8,"has_more":false}""")
+                else -> ok()
+            }
+        }) { auth -> AnchorSyncEngine(context, auth, dao).sync() }
+        val saved = JSONObject(dao.records("task-tracker", "task").single().payloadJson)
+        assertEquals("done", saved.getString("status")); assertEquals(finished, saved.getString("finished_at")); assertEquals("Pay rent", saved.getString("title"))
+        assertEquals("It did not run out.", 0, dao.records("task-tracker", "gone").size)
+        assertEquals("Both changes reached the server.", setOf("delete gone", "upsert task"), sent.drop(1).map { "${it.getString("action")} ${it.getString("record_type")}" }.toSet())
     }
 
     @Test

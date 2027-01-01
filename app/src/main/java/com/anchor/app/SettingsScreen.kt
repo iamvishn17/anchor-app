@@ -44,6 +44,13 @@ internal fun SettingsScreen(
         }
         Spacer(Modifier.height(12.dp))
         AnchorCard {
+            Text("Colours", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Only for this device.", color = Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            AnchorSegments(Look.entries.map { it to it.label }, AnchorTheme.look, { AnchorTheme.choose(context, it) })
+        }
+        Spacer(Modifier.height(12.dp))
+        AnchorCard {
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { advanced = !advanced }, verticalAlignment = Alignment.CenterVertically) {
                 Text("Advanced", Modifier.weight(1f), color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Icon(if (advanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (advanced) "Close" else "Open", tint = Muted)

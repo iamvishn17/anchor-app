@@ -40,7 +40,6 @@ private val WEEKDAYS = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
 internal class KitApp(private val definition: KitDefinition) : NativeApp {
     override val id = definition.appId
     override val widgets = definition.widgets.map { NativeWidgetSpec(it.id, it.surface, it.title, it.description) }
-    override val score = definition.score
 
     @Composable
     override fun Screen(host: AppHost, request: String?) {
@@ -55,6 +54,11 @@ internal class KitApp(private val definition: KitDefinition) : NativeApp {
             key(screen.id) { KitBlocks(definition, screen.blocks, host, tile = false) }
         }
     }
+
+    /** The names of its pages, for apps that bring their own first page and keep the others. */
+    val pages get() = definition.screens.map { it.id to it.title }
+    @Composable
+    fun Page(id: String, host: AppHost) { definition.screens.firstOrNull { it.id == id }?.let { screen -> key(id) { KitBlocks(definition, screen.blocks, host, tile = false) } } }
 
     @Composable
     override fun Widget(id: String, host: AppHost) {
@@ -155,12 +159,12 @@ private fun KitBlocks(app: KitDefinition, blocks: List<JSONObject>, host: AppHos
                         val days = ticks[item.id].orEmpty()
                         val done = today in days
                         val title = KitMath.fill(record?.title.orEmpty(), item.data)
-                        fun toggle() { scope.launch { store.save(log, KitMath.tickId(app.appId, log, item.id, today)) { it.put("item", item.id).put("day", today.toString()).put("done", !done) } } }
+                        fun toggle() { scope.launch { store.save(log, KitMath.tickId(app.appId, log, item.id, today)) { it.put("item", item.id).put("day", today.toString()).put("done", !done).put("at", LocalDateTime.now().withNano(0).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"))) } } }
                         Row(Modifier.fillMaxWidth().clickable { if (tile) toggle() else if (record != null) editing = record to item }, verticalAlignment = Alignment.CenterVertically) {
                             AnchorCheckBox(done, { toggle() }, title, Modifier.offset(x = (-9).dp))
                             Text(title, Modifier.weight(1f).offset(x = (-6).dp), color = if (done) Muted else Ink, fontSize = small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val streak = KitMath.streak(days, today) { KitMath.due(item.data, it) }
-                            if (streak > 1) Text(if (tile) "$streak" else "$streak days", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            if (streak > 1) Text(if (tile) "$streak" else "$streak days", color = AccentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
